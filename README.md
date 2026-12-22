@@ -15,7 +15,8 @@ It is a plain static site (HTML + JavaScript, no build step), so it deploys on V
 - The duty pop-up shows day, date, holiday, full day, IN, OUT, break, hours worked, working hours, overtime and total hours, then wages, PF/ESI deduction, advance, adjustment and the amount payable. **Save** keeps the changes; **Cancel** (or Esc) throws away everything changed since the pop-up opened. Prev / Next worker buttons step through workers, and Print gives a one-page sheet.
 - Add, edit, deactivate or remove workers (**Workers** button).
 - **Import Excel** reads your existing workbook (workers, and every week's IN/OUT times, holidays and deductions).
-- **Export Excel / Export CSV** of the week on screen, **Print** of the whole week, **Backup / Restore** of all data as a JSON file.
+- **Export Excel (all workers)**: one file for the week on screen with every worker at once: a **Summary** sheet (one row per worker: wages, OT, days, leave, totals, payable), an **All duty** sheet (each worker's day-by-day IN / OUT, hours and OT, one block after another), and **one sheet per worker** laid out like the duty pop-up.
+- **Export CSV** of the week on screen, **Print** of the whole week, **Backup / Restore** of all data as a JSON file.
 
 Times can be typed quickly: `7`, `730`, `7:30`, `17.30` (24-hour clock), or with AM/PM: `5:30 pm`, `530p`, `6am`. Enter moves to the next box. **Settings → Time format** switches the boxes between 24-hour (17:30, the default) and 12-hour AM/PM (5:30 PM). In 12-hour mode an OUT typed without am/pm that would fall before a morning IN is read as PM (IN `8`, OUT `5` = 8:00 AM to 5:00 PM). Times are always stored as 24-hour, so switching the format changes nothing in the wages.
 

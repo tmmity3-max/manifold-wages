@@ -461,13 +461,67 @@ $('#btnExportCsv').onclick = () => {
   const csv = weekRows().map(r => r.map(c => { const s = String(c ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }).join(',')).join('\r\n');
   download(`wages_${curWeek}.csv`, new Blob(['\ufeff' + csv], { type: 'text/csv' }));
 };
+// Excel: one workbook with every worker — Summary, All duty (day by day), and one sheet per worker
+const r2 = v => Math.round((Number(v) || 0) * 100) / 100;
+function workersInOrder() {
+  const out = [];
+  for (const g of ['bank', 'cash', 'cash-exact']) for (const w of sortedWorkers().filter(x => (effectiveWorker(x, getEntry(curWeek, x)).payMode || 'bank') === g)) out.push(w);
+  return out;
+}
+function summaryRows() {
+  const rows = [['Sl', 'Worker name', 'Weekly wages', `Extra OT ${S().otFactor}x`, 'Paid by', 'Account Number', 'IFSC Code', 'Days worked', 'Leave days', 'Total Hr', 'Total O.T', 'TOTAL (OT weighted)', 'Rate per hour', 'Total wages', 'PF/ESI deduction', 'Advance recovered', 'Adjustment', 'Total payable', 'Due b/f', 'Due c/f', 'Wages payable']];
+  const tot = { wages: 0, pay: 0 };
+  for (const w of workersInOrder()) {
+    const r = computeRow(w); const ew = effectiveWorker(w, getEntry(curWeek, w)); const cash = ew.payMode === 'cash';
+    rows.push([w.sl, w.name, Number(ew.weeklyWages) || 0, ew.otMode === '1' ? 'No' : 'Yes', PAY_LABEL[ew.payMode || 'bank'], w.bankAcct || '', w.ifsc || '',
+      daysWorked(r), leaveDays(r), fmtDur(r.totalHr), fmtDur(r.totalOT), fmtDur(r.total), r2(r.rate), r2(r.wages), r.pfEsi, r.advance, r.adjust, r2(r.totalPayable),
+      cash ? r2(r.net - r.totalPayable) : '', cash ? r2(r.due) : '', r2(r.payable)]);
+    tot.wages += r.wages; tot.pay += r.payable;
+  }
+  rows.push([], ['', 'Grand total', '', '', '', '', '', '', '', '', '', '', '', r2(tot.wages), '', '', '', '', '', '', r2(tot.pay)]);
+  return rows;
+}
+/** one worker's week, laid out like the duty pop-up */
+function dutyBlock(w) {
+  const r = computeRow(w); const e = getEntry(curWeek, w); const ew = effectiveWorker(w, e);
+  const wk = getWeek(curWeek); const hol = DAYS.map((_, i) => wk?.holidays?.[i] ?? (i === 0));
+  const rows = [
+    [`${w.sl}. ${w.name}`, '', `Weekly wages ${r2(ew.weeklyWages)}`, '', `Extra OT ${S().otFactor}x: ${ew.otMode === '1' ? 'No' : 'Yes'}`, '', PAY_LABEL[ew.payMode || 'bank'], '', `Rate ${r2(r.rate)}/hr`],
+    ['Day', 'Date', 'Holiday', 'Leave', 'Full day', 'IN', 'OUT', 'Break', 'Hours worked', 'Working hr', 'Over time', `Total hr (OT x${r.otFactor})`],
+  ];
+  DAYS.forEach((dn, i) => {
+    const d = e?.days?.[i] || {}; const dr = r.days[i];
+    rows.push([dn, fmtDate(addDays(curWeek, i)), hol[i] ? 'Yes' : '', d.leave ? 'LEAVE' : '', fmtDur(dr.dutyMin),
+      d.leave ? '' : showTime(d.in), d.leave ? '' : showTime(d.out), (d.in || d.out) && !d.leave ? fmtDur(dr.brk) : '',
+      dr.hourWork ? fmtDur(dr.hourWork) : '', dr.working ? fmtDur(dr.working) + (dr.manual ? ' (manual)' : '') : '', dr.ot ? fmtDur(dr.ot) : '', dr.totalWorking ? fmtDur(dr.totalWorking) : '']);
+  });
+  rows.push(['Total', `${daysWorked(r)} days${leaveDays(r) ? ', ' + leaveDays(r) + ' leave' : ''}`, '', '', '', '', '', '',
+    fmtDur(r.days.reduce((a, d) => a + d.hourWork, 0)), fmtDur(r.totalHr), fmtDur(r.totalOT), fmtDur(r.total)]);
+  rows.push(['Total wages', r2(r.wages), '', 'PF/ESI', r.pfEsi, 'Advance', r.advance, 'Adjustment', r.adjust, 'Wages payable', r2(r.payable)]);
+  return rows;
+}
+function sheetName(w, used) {
+  let n = `${w.sl} ${w.name}`.replace(/[\[\]:*?\/\\]/g, ' ').trim().slice(0, 31) || 'Worker';
+  let base = n, k = 2;
+  while (used.has(n.toUpperCase())) n = `${base.slice(0, 27)} (${k++})`;
+  used.add(n.toUpperCase()); return n;
+}
 $('#btnExportXlsx').onclick = async () => {
-  try {
-    const XLSX = await loadXLSX();
-    const ws = XLSX.utils.aoa_to_sheet([[`${state.companyName || 'Wages'} — ${fmtDate(curWeek)} to ${fmtDate(addDays(curWeek, 6))}`], [], ...weekRows()]);
-    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Wages');
-    XLSX.writeFile(wb, `wages_${curWeek}.xlsx`);
-  } catch (e) { alert('Could not load the Excel library (needs internet). Use Export CSV instead.\n' + e.message); }
+  const workers = workersInOrder();
+  if (!workers.length) { alert('No workers to export.'); return; }
+  let XLSX;
+  try { XLSX = await loadXLSX(); } catch (e) { alert('Could not load the Excel library (needs internet). Use Export CSV instead.\n' + e.message); return; }
+  const title = `${state.companyName || 'Weekly Wages'} — ${fmtDate(curWeek)} to ${fmtDate(addDays(curWeek, 6))}`;
+  const wb = XLSX.utils.book_new();
+  const add = (rows, name, widths) => { const ws = XLSX.utils.aoa_to_sheet([[title], [], ...rows]); ws['!cols'] = widths.map(wch => ({ wch })); XLSX.utils.book_append_sheet(wb, ws, name); };
+  const dutyWidths = [12, 13, 9, 8, 9, 10, 10, 8, 13, 12, 10, 16];
+  add(summaryRows(), 'Summary', [5, 28, 12, 10, 16, 18, 13, 8, 8, 9, 9, 12, 10, 12, 10, 10, 10, 12, 9, 9, 13]);
+  const all = [];
+  for (const w of workers) all.push(...dutyBlock(w), []);
+  add(all, 'All duty', dutyWidths);
+  const used = new Set(['SUMMARY', 'ALL DUTY']);
+  for (const w of workers) add(dutyBlock(w), sheetName(w, used), dutyWidths);
+  XLSX.writeFile(wb, `wages_all_workers_${curWeek}.xlsx`);
 };
 $('#btnBackup').onclick = () => { saveNow(); download(`wages_backup_${todayISO()}.json`, new Blob([JSON.stringify(state, null, 1)], { type: 'application/json' })); };
 $('#btnRestore').onclick = () => $('#fileRestore').click();
