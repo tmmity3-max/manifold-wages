@@ -9,10 +9,10 @@ It is a plain static site (HTML + JavaScript, no build step), so it deploys on V
 ## What it does
 
 - All workers listed by Sl no, grouped **By Bank**, **By Cash** and **By Cash (exact)**, with subtotals and a grand total.
-- Weekly wages input for each worker, right in the list.
-- Daily IN / OUT boxes for SUN to SAT; under each day it shows the hours and overtime for that day.
-- A **Full day** box and a **Holiday** tick for every day of the week. Normal days default to 8 hrs, Sunday and holidays to 6 hrs, and both can be changed (per week, or the defaults in Settings).
-- Click a worker's name to open their **full week in a pop-up**: day, date, full day, IN, OUT, break, hours worked, working hours, overtime, total working hours, then wages, PF/ESI deduction, advance, adjustment and the amount payable. Prev / Next buttons step through workers, and Print gives a one-page sheet.
+- The main list shows one row per worker: name, weekly wages, whether they get extra OT 1.5x (Yes / No), paid by bank or cash, days worked, total hours, OT, wages and the amount payable. Weekly wages, OT and paid-by can be changed right in the list.
+- Each worker has an **+ Add duty** button (**Edit duty** once the week has entries). It opens a pop-up for that worker's week where you type IN / OUT for SUN to SAT; hours worked, working hours, overtime and wages are calculated as you type.
+- In the pop-up, a **Full day** box and a **Holiday** tick for every day of the week (they apply to all workers that week). Normal days default to 8 hrs, Sunday and holidays to 6 hrs, and both can be changed (per week, or the defaults in Settings).
+- The duty pop-up shows day, date, holiday, full day, IN, OUT, break, hours worked, working hours, overtime and total hours, then wages, PF/ESI deduction, advance, adjustment and the amount payable. **Save** keeps the changes; **Cancel** (or Esc) throws away everything changed since the pop-up opened. Prev / Next worker buttons step through workers, and Print gives a one-page sheet.
 - Add, edit, deactivate or remove workers (**Workers** button).
 - **Import Excel** reads your existing workbook (workers, and every week's IN/OUT times, holidays and deductions).
 - **Export Excel / Export CSV** of the week on screen, **Print** of the whole week, **Backup / Restore** of all data as a JSON file.

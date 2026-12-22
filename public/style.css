@@ -26,7 +26,10 @@ table.grid { border-collapse: separate; border-spacing:0; min-width:100%; }
 .grid tr.subtot td, .grid tr.grand td { background:#f8fafc; font-weight:600; }
 .grid tr.grand td { background:#e8edf4; }
 .grid td.num { text-align:right; font-variant-numeric: tabular-nums; }
-.grid .hol { background: var(--hol) !important; }
+.grid .l { text-align:left; }
+.grid td.l { min-width:180px; }
+.grid select { padding:2px 4px; }
+.dutybtn { white-space:nowrap; }
 .namebtn { border:none; background:none; padding:0; color: var(--acc); cursor:pointer; text-align:left; font-weight:600; }
 .namebtn:hover { text-decoration: underline; }
 .tag { font-size:10px; color: var(--mut); margin-left:4px; }
@@ -45,6 +48,13 @@ table.grid { border-collapse: separate; border-spacing:0; min-width:100%; }
 .hidden { display:none !important; }
 dialog.dlg { border:1px solid var(--bd); border-radius:10px; padding:0; max-width: 96vw; max-height: 92vh; }
 dialog.dlg.wide { width: 1100px; }
+dialog.dlg[open] { display:flex; flex-direction:column; }
+.dlg .body { flex:1; min-height:0; }
+.dlg h2 small { font-weight:400; color:#374151; }
+.winfo { display:flex; flex-wrap:wrap; gap:6px 18px; margin-bottom:10px; color:#374151; }
+table.duty tr.hol td { background: var(--hol); }
+table.duty .tin.big { width:60px; font-size:14px; padding:4px; }
+table.duty td.otc { color: var(--ot); font-weight:600; }
 dialog::backdrop { background: rgba(15,23,42,.45); }
 .dlg .dh2 { display:flex; align-items:center; gap:10px; padding:10px 14px; background:#e8edf4; position: sticky; top:0; z-index:2; }
 .dlg .dh2 h2 { font-size:15px; margin:0; flex:1; }
@@ -76,5 +86,5 @@ dialog::backdrop { background: rgba(15,23,42,.45); }
   body { font-size:10px; }
   body.print-dialog > *:not(#dlgWeek) { display:none !important; }
   body.print-dialog #dlgWeek { position: static; display:block; border:none; max-height:none; width:100%; }
-  body.print-dialog #dlgWeek .noprint { display:none; }
+  body.print-dialog #dlgWeek .noprint { display:none !important; }
 }

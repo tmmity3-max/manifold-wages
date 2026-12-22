@@ -74,7 +74,8 @@ function pushWorkerToEntries(worker, field) {
   }
 }
 
-// ---------- main grid ----------
+// ---------- main list: one row per worker, duty is entered in the pop-up ----------
+const COLS = 13;
 function render() {
   $('#companyName').textContent = state.companyName || 'Weekly Wages';
   document.title = (state.companyName || 'Weekly Wages') + ' – ' + fmtDate(curWeek);
@@ -84,74 +85,56 @@ function render() {
   $('#printTitle').textContent = `${state.companyName || 'Weekly Wages'} — Wages for ${label}`;
   const workers = sortedWorkers();
   $('#empty').classList.toggle('hidden', workers.length > 0);
-  const wk = getWeek(curWeek);
-  const duties = weekDuties(wk, S());
-  const hol = DAYS.map((_, i) => wk?.holidays?.[i] ?? (i === 0));
+  const f = S().otFactor;
 
-  let h = '<thead><tr>';
-  h += '<th class="sticky" rowspan="1">Sl</th><th class="sticky2">Name</th><th>Weekly<br>wages</th>';
-  DAYS.forEach((d, i) => {
-    h += `<th class="${hol[i] ? 'hol' : ''}"><div class="dayhead"><span>${d} ${fmtDate(addDays(curWeek, i)).slice(0, 6)}</span>
-      <label><input type="checkbox" data-hol="${i}" ${hol[i] ? 'checked' : ''}> Holiday</label>
-      <label>Full day <input class="duty" data-duty="${i}" value="${fmtDur(duties[i])}" title="Full-day duty hours for this day"></label></div></th>`;
-  });
-  h += '<th>Total<br>Hr</th><th>Total<br>O.T</th><th>TOTAL<br>(OT weighted)</th><th>Total<br>wages</th><th>Deduct /<br>Adjust</th><th>Payable</th></tr></thead><tbody>';
+  let h = `<thead><tr><th>Sl</th><th class="l">Worker name</th><th>Weekly<br>wages ₹</th><th>Extra OT<br>${f}x</th><th>Paid by</th>
+    <th>Days<br>worked</th><th>Total<br>Hr</th><th>Total<br>O.T</th><th>TOTAL<br>(OT weighted)</th><th>Total<br>wages</th><th>Deduct /<br>Adjust</th><th>Payable</th><th class="no-print">Duty</th></tr></thead><tbody>`;
 
-  const groups = ['bank', 'cash', 'cash-exact'];
   const grand = { hr: 0, ot: 0, tot: 0, wages: 0, pay: 0 };
-  for (const g of groups) {
+  for (const g of ['bank', 'cash', 'cash-exact']) {
     const list = workers.filter(w => (effectiveWorker(w, getEntry(curWeek, w)).payMode || 'bank') === g);
     if (!list.length) continue;
-    h += `<tr class="sec"><td class="sticky"></td><td class="sticky2" colspan="1">${PAY_LABEL[g]}</td><td colspan="${7 + 7}"></td></tr>`;
+    h += `<tr class="sec"><td colspan="${COLS}">${PAY_LABEL[g]}</td></tr>`;
     const sub = { hr: 0, ot: 0, tot: 0, wages: 0, pay: 0 };
     for (const w of list) {
       const r = computeRow(w);
       const e = getEntry(curWeek, w);
       const ew = effectiveWorker(w, e);
+      const days = daysWorked(r);
       sub.hr += r.totalHr; sub.ot += r.totalOT; sub.tot += r.total; sub.wages += r.wages; sub.pay += r.payable;
-      h += `<tr data-w="${w.id}"><td class="sticky">${esc(w.sl)}</td>
-        <td class="sticky2"><button class="namebtn" data-open="${w.id}">${esc(w.name)}</button><span class="tag">${ew.otMode === '1' ? 'OT 1x' : 'OT ' + S().otFactor + 'x'}${ew.fullDayMin ? ' · day ' + fmtDur(ew.fullDayMin) : ''}</span></td>
-        <td><input class="wage" data-wage="${w.id}" value="${esc(e?.weeklyWages ?? w.weeklyWages ?? '')}" inputmode="decimal"></td>`;
-      DAYS.forEach((_, i) => {
-        const d = e?.days?.[i] || {};
-        h += `<td class="${hol[i] ? 'hol' : ''}"><div class="daycell"><div class="io">
-          <input class="tin" data-t="in" data-w="${w.id}" data-d="${i}" value="${esc(d.in || '')}" placeholder="IN" inputmode="decimal">
-          <input class="tin" data-t="out" data-w="${w.id}" data-d="${i}" value="${esc(d.out || '')}" placeholder="OUT" inputmode="decimal">
-          </div><div class="dh" data-dh="${w.id}-${i}">${dayHtml(r.days[i], d)}</div></div></td>`;
-      });
+      h += `<tr data-w="${w.id}"><td>${esc(w.sl)}</td>
+        <td class="l"><b>${esc(w.name)}</b></td>
+        <td><input class="wage" data-wage="${w.id}" value="${esc(ew.weeklyWages ?? '')}" inputmode="decimal"></td>
+        <td><select data-ot="${w.id}"><option value="1.5" ${ew.otMode !== '1' ? 'selected' : ''}>Yes</option><option value="1" ${ew.otMode === '1' ? 'selected' : ''}>No</option></select></td>
+        <td><select data-pay="${w.id}">${Object.entries(PAY_LABEL).map(([k, v]) => `<option value="${k}" ${(ew.payMode || 'bank') === k ? 'selected' : ''}>${k === 'cash-exact' ? 'Cash (exact)' : v.replace('By ', '')}</option>`).join('')}</select></td>
+        <td class="num" data-c="days-${w.id}">${days || ''}</td>`;
       h += rowTotalsHtml(r, w.id);
-      h += '</tr>';
+      h += `<td class="no-print"><button class="dutybtn ${days ? '' : 'primary'}" data-open="${w.id}">${days ? 'Edit duty' : '+ Add duty'}</button></td></tr>`;
     }
-    h += `<tr class="subtot"><td class="sticky"></td><td class="sticky2">Total (${PAY_LABEL[g]})</td><td colspan="8"></td>
-      <td class="num">${fmtDur(sub.hr)}</td><td class="num">${fmtDur(sub.ot)}</td><td class="num">${fmtDur(sub.tot)}</td><td class="num">${money(sub.wages)}</td><td></td><td class="num">${money(sub.pay)}</td></tr>`;
+    h += `<tr class="subtot"><td></td><td class="l">Total (${PAY_LABEL[g]})</td><td colspan="4"></td>
+      <td class="num">${fmtDur(sub.hr)}</td><td class="num">${fmtDur(sub.ot)}</td><td class="num">${fmtDur(sub.tot)}</td><td class="num">${money(sub.wages)}</td><td></td><td class="num">${money(sub.pay)}</td><td class="no-print"></td></tr>`;
     for (const k in grand) grand[k] += sub[k];
   }
   if (workers.length) {
-    h += `<tr class="grand"><td class="sticky"></td><td class="sticky2">Grand total</td><td colspan="8"></td>
-      <td class="num">${fmtDur(grand.hr)}</td><td class="num">${fmtDur(grand.ot)}</td><td class="num">${fmtDur(grand.tot)}</td><td class="num">${money(grand.wages)}</td><td></td><td class="num">${money(grand.pay)}</td></tr>`;
+    h += `<tr class="grand"><td></td><td class="l">Grand total</td><td colspan="4"></td>
+      <td class="num">${fmtDur(grand.hr)}</td><td class="num">${fmtDur(grand.ot)}</td><td class="num">${fmtDur(grand.tot)}</td><td class="num">${money(grand.wages)}</td><td></td><td class="num">${money(grand.pay)}</td><td class="no-print"></td></tr>`;
   }
   h += '</tbody>';
   $('#grid').innerHTML = h;
 }
-function dayHtml(dr, d) {
-  if (!dr.working && !dr.ot) return '<span style="color:#9ca3af">–</span>';
-  return `${fmtDur(dr.working)}${dr.ot ? ` + <span class="ot">${fmtDur(dr.ot)} OT</span>` : ''}${dr.manual ? ' <b title="Hours entered by hand in the pop-up">M</b>' : ''}`;
-}
+const daysWorked = r => r.days.filter(d => d.working || d.ot).length;
 function rowTotalsHtml(r, id) {
   const adj = -r.pfEsi - r.advance + r.adjust;
   return `<td class="num" data-c="hr-${id}">${fmtDur(r.totalHr)}</td><td class="num" data-c="ot-${id}">${fmtDur(r.totalOT)}</td>
     <td class="num" data-c="tot-${id}">${fmtDur(r.total)}</td><td class="num" data-c="wg-${id}">${money(r.wages)}</td>
     <td class="num" data-c="adj-${id}">${adj ? money(adj) : ''}</td><td class="num" data-c="pay-${id}"><b>${money(r.payable)}</b>${r.due ? `<br><span class="tag">due ${money(r.due)}</span>` : ''}</td>`;
 }
-let totalsTimer;
-function refreshTotals() { clearTimeout(totalsTimer); totalsTimer = setTimeout(() => { const a = document.activeElement; const sel = a && a.dataset ? { ...a.dataset } : null; render(); restoreFocus(sel); }, 900); }
-function restoreFocus(ds) {
-  if (!ds) return;
-  let q = null;
-  if (ds.t) q = `input[data-t="${ds.t}"][data-w="${ds.w}"][data-d="${ds.d}"]`;
-  else if (ds.wage) q = `input[data-wage="${ds.wage}"]`;
-  const el = q && document.querySelector(q);
-  if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch {} }
+// refresh computed cells of one row without rebuilding the table (keeps the cursor where it is)
+function refreshRowSoft(id) {
+  const w = state.workers.find(x => x.id === id); if (!w) return;
+  const r = computeRow(w);
+  const tmp = document.createElement('tr'); tmp.innerHTML = rowTotalsHtml(r, id) + `<td data-c="days-${id}">${daysWorked(r) || ''}</td>`;
+  for (const c of tmp.children) { const el = document.querySelector(`#grid [data-c="${c.dataset.c}"]`); if (el) el.innerHTML = c.innerHTML; }
 }
 
 function normalizeTimeInput(el) {
@@ -166,55 +149,30 @@ function normalizeTimeInput(el) {
 
 $('#grid').addEventListener('input', ev => {
   const el = ev.target;
-  if (el.dataset.t) {
-    const w = state.workers.find(x => x.id === el.dataset.w);
-    const e = getEntry(curWeek, w, true);
-    const v = el.value.trim();
-    const t = v ? parseTime(v) : null;
-    el.classList.toggle('bad', !!v && t === null);
-    e.days[+el.dataset.d][el.dataset.t] = v && t !== null ? fmtTime(t) : (v ? v : '');
-    save(); refreshRowSoft(w.id);
-  } else if (el.dataset.wage) {
-    const w = state.workers.find(x => x.id === el.dataset.wage);
-    const e = getEntry(curWeek, w, true);
-    const n = parseFloat(el.value);
-    e.weeklyWages = isNaN(n) ? 0 : n;
-    if (!isNaN(n)) w.weeklyWages = n;   // also the default for new weeks
-    save(); refreshRowSoft(w.id);
-  }
+  if (!el.dataset.wage) return;
+  const w = state.workers.find(x => x.id === el.dataset.wage);
+  const e = getEntry(curWeek, w, true);
+  const n = parseFloat(el.value);
+  e.weeklyWages = isNaN(n) ? 0 : n;
+  if (!isNaN(n)) w.weeklyWages = n;   // also the default for new weeks
+  save(); refreshRowSoft(w.id);
 });
-// refresh computed cells without rebuilding the table (keeps the cursor where it is)
-function refreshRowSoft(id) {
-  const w = state.workers.find(x => x.id === id); if (!w) return;
-  const r = computeRow(w); const e = getEntry(curWeek, w);
-  DAYS.forEach((_, i) => { const el = document.querySelector(`[data-dh="${id}-${i}"]`); if (el) el.innerHTML = dayHtml(r.days[i], e?.days?.[i] || {}); });
-  const tr = document.querySelector(`tr[data-w="${id}"]`);
-  if (tr) {
-    const cells = [...tr.children].slice(-6); const tmp = document.createElement('tr'); tmp.innerHTML = rowTotalsHtml(r, id);
-    [...tmp.children].forEach((c, k) => { cells[k].innerHTML = c.innerHTML; });
-  }
-}
 $('#grid').addEventListener('change', ev => {
   const el = ev.target;
-  if (el.dataset.t) { normalizeTimeInput(el); refreshTotals(); }
-  else if (el.dataset.wage) refreshTotals();
-  else if (el.dataset.hol !== undefined) {
-    const wk = getWeek(curWeek, true); const i = +el.dataset.hol;
-    wk.holidays[i] = el.checked; wk.dutyOverride[i] = null; save(); render();
-  } else if (el.dataset.duty !== undefined) {
-    const wk = getWeek(curWeek, true); const i = +el.dataset.duty;
-    const m = parseDuration(el.value);
-    wk.dutyOverride[i] = m; save(); render();
-  }
+  const id = el.dataset.ot || el.dataset.pay; if (!id) return;
+  const w = state.workers.find(x => x.id === id);
+  const field = el.dataset.ot ? 'otMode' : 'payMode';
+  w[field] = el.value;
+  getEntry(curWeek, w, true)[field] = el.value;
+  pushWorkerToEntries(w, field);   // this week and later weeks
+  save(); render();
 });
 $('#grid').addEventListener('keydown', ev => {
   const el = ev.target;
-  if (ev.key === 'Enter' && el.matches('input.tin, input.wage, input.duty')) {
+  if (ev.key === 'Enter' && el.matches('input.wage')) {
     ev.preventDefault();
-    const all = [...document.querySelectorAll('#grid input.tin, #grid input.wage')];
-    const i = all.indexOf(el);
-    el.dispatchEvent(new Event('change', { bubbles: true }));
-    const next = all[i + 1];
+    const all = [...document.querySelectorAll('#grid input.wage')];
+    const next = all[all.indexOf(el) + 1];
     if (next) next.focus(), next.select();
   }
 });
@@ -238,88 +196,134 @@ $('#prevWeek').onclick = () => { curWeek = addDays(curWeek, -7); render(); };
 $('#nextWeek').onclick = () => { curWeek = addDays(curWeek, 7); render(); };
 $('#weekDate').onchange = e => { if (e.target.value) { curWeek = weekStart(e.target.value); render(); } };
 
-// ---------- one worker, full week pop-up ----------
+// ---------- duty pop-up: one worker, full week ----------
 let dlgWorkerId = null;
+let dlgSnap = null;   // the week and worker as they were when the pop-up opened (for Cancel)
 function openWeekDialog(id) {
   dlgWorkerId = id;
+  const w = state.workers.find(x => x.id === id);
+  dlgSnap = { week: JSON.stringify(state.weeks[curWeek] ?? null), worker: JSON.stringify(w) };
   renderWeekDialog();
   const d = $('#dlgWeek'); if (!d.open) d.showModal();
+  // start on the first day without an IN time
+  const ins = [...d.querySelectorAll('[data-pt="in"]')];
+  const first = ins.find(x => !x.value) || ins[0];
+  if (first) first.focus();
 }
-function renderWeekDialog(focusSel) {
-  const w = state.workers.find(x => x.id === dlgWorkerId); if (!w) return;
+function weekDialogHtml() {
+  const w = state.workers.find(x => x.id === dlgWorkerId); if (!w) return '';
   const wk = getWeek(curWeek); const e = getEntry(curWeek, w);
   const r = computeRow(w); const ew = effectiveWorker(w, e);
   const hol = DAYS.map((_, i) => wk?.holidays?.[i] ?? (i === 0));
-  const list = sortedWorkers(); const idx = list.findIndex(x => x.id === id0());
-  function id0() { return w.id; }
-  let h = `<div class="dh2"><h2>${esc(w.sl)}. ${esc(w.name)} — ${fmtDate(curWeek)} to ${fmtDate(addDays(curWeek, 6))}</h2>
+  const list = sortedWorkers(); const idx = list.findIndex(x => x.id === w.id);
+  const k = (key, html) => `<span data-k="${key}">${html}</span>`;
+  let h = `<div class="dh2"><h2>Duty: ${esc(w.name)} <small>(${fmtDate(curWeek)} to ${fmtDate(addDays(curWeek, 6))})</small></h2>
     <span class="noprint">
-    <button data-nav="-1" ${idx <= 0 ? 'disabled' : ''}>◀ Prev</button>
-    <button data-nav="1" ${idx >= list.length - 1 ? 'disabled' : ''}>Next ▶</button>
-    <button data-act="print">Print</button>
-    <button data-act="close" class="primary">Close</button></span></div><div class="body">
-    <div style="margin-bottom:8px;color:#374151">${PAY_LABEL[ew.payMode || 'bank']}${w.bankAcct ? ' · A/c ' + esc(w.bankAcct) : ''}${w.ifsc ? ' · IFSC ' + esc(w.ifsc) : ''} · OT ${r.otFactor}x · rate ₹${money(r.rate)}/hr</div>
-    <table><thead><tr><th>Day</th><th>Date</th><th>Full day</th><th>IN</th><th>OUT</th><th>Break</th><th>Hours worked</th><th>Working hr</th><th>Over time</th><th>Total working hr<br>(OT x${r.otFactor})</th><th title="For a paid holiday, leave or a day with no IN/OUT: type the hours here">Manual Hr / O.T<br><small>(only if no IN/OUT)</small></th></tr></thead><tbody>`;
+    <button data-nav="-1" ${idx <= 0 ? 'disabled' : ''}>◀ Prev worker</button>
+    <button data-nav="1" ${idx >= list.length - 1 ? 'disabled' : ''}>Next worker ▶</button>
+    <button data-act="print">Print</button></span></div><div class="body">
+    <div class="winfo"><span>Sl <b>${esc(w.sl)}</b></span><span>Weekly wages <b>₹${money(ew.weeklyWages)}</b></span>
+      <span>Extra OT ${S().otFactor}x: <b>${ew.otMode === '1' ? 'No' : 'Yes'}</b></span><span>${PAY_LABEL[ew.payMode || 'bank']}</span>
+      <span>Rate ${k('rate', '₹' + money(r.rate))}/hr</span>${w.bankAcct ? `<span>A/c ${esc(w.bankAcct)}${w.ifsc ? ' · ' + esc(w.ifsc) : ''}</span>` : ''}</div>
+    <table class="duty"><thead><tr><th>Day</th><th>Date</th><th title="Applies to all workers this week">Holiday</th><th title="Full-day hours for this day (all workers)">Full day</th><th>IN</th><th>OUT</th><th>Break</th><th>Hours worked</th><th>Working hr</th><th>Over time</th><th>Total hr<br>(OT x${r.otFactor})</th><th title="For a paid holiday, leave or a day with no IN/OUT: type the hours here">Manual Hr / O.T<br><small>(only if no IN/OUT)</small></th></tr></thead><tbody>`;
   DAYS.forEach((dn, i) => {
     const d = e?.days?.[i] || {}; const dr = r.days[i];
-    h += `<tr class="${hol[i] ? 'hol' : ''}" style="${hol[i] ? 'background:#fef3c7' : ''}"><td><b>${dn}</b></td><td>${fmtDate(addDays(curWeek, i))}</td><td>${fmtDur(dr.dutyMin)}</td>
-      <td><input class="tin" data-pt="in" data-d="${i}" value="${esc(d.in || '')}"></td>
-      <td><input class="tin" data-pt="out" data-d="${i}" value="${esc(d.out || '')}"></td>
+    h += `<tr class="${hol[i] ? 'hol' : ''}"><td><b>${dn}</b></td><td>${fmtDate(addDays(curWeek, i))}</td>
+      <td><input type="checkbox" data-hol="${i}" ${hol[i] ? 'checked' : ''}></td>
+      <td><input class="tin" data-wd="${i}" value="${fmtDur(dr.dutyMin)}"></td>
+      <td><input class="tin big" data-pt="in" data-d="${i}" value="${esc(d.in || '')}" placeholder="IN" inputmode="decimal"></td>
+      <td><input class="tin big" data-pt="out" data-d="${i}" value="${esc(d.out || '')}" placeholder="OUT" inputmode="decimal"></td>
       <td><input class="tin" data-pt="brk" data-d="${i}" value="${d.brk === null || d.brk === undefined || d.brk === '' ? '' : fmtDur(d.brk)}" placeholder="${fmtDur(S().breakMin)}" title="Blank = default break"></td>
-      <td class="num">${fmtDur(dr.hourWork)}</td><td class="num">${fmtDur(dr.working)}</td><td class="num" style="color:#b45309">${dr.ot ? fmtDur(dr.ot) : ''}</td><td class="num">${fmtDur(dr.totalWorking)}</td>
+      <td class="num">${k('hw' + i, dr.hourWork ? fmtDur(dr.hourWork) : '')}</td><td class="num">${k('wh' + i, dr.working ? fmtDur(dr.working) : '')}</td>
+      <td class="num otc">${k('ot' + i, dr.ot ? fmtDur(dr.ot) : '')}</td><td class="num">${k('tw' + i, dr.totalWorking ? fmtDur(dr.totalWorking) : '')}</td>
       <td><input class="tin" data-pt="manualHr" data-d="${i}" value="${d.manualHr ? fmtDur(d.manualHr) : ''}" placeholder="Hr"> <input class="tin" data-pt="manualOT" data-d="${i}" value="${d.manualOT ? fmtDur(d.manualOT) : ''}" placeholder="OT"></td></tr>`;
   });
-  h += `</tbody><tfoot><tr><td colspan="6">Total</td><td class="num">${fmtDur(r.days.reduce((a, d) => a + d.hourWork, 0))}</td><td class="num">${fmtDur(r.totalHr)}</td><td class="num">${fmtDur(r.totalOT)}</td><td class="num">${fmtDur(r.total)}</td><td></td></tr></tfoot></table>
-    <p class="hint noprint">Hours worked = OUT − IN − break. Up to the full day counts as working hours; the rest is overtime. Weekly TOTAL = working hours + overtime × ${r.otFactor}.</p>
+  h += `</tbody><tfoot><tr><td colspan="7">Total (${k('days', daysWorked(r))} days)</td><td class="num">${k('thw', fmtDur(r.days.reduce((a, d) => a + d.hourWork, 0)))}</td><td class="num">${k('thr', fmtDur(r.totalHr))}</td><td class="num">${k('tot', fmtDur(r.totalOT))}</td><td class="num">${k('ttl', fmtDur(r.total))}</td><td></td></tr></tfoot></table>
+    <p class="hint noprint">Type times as 7, 730, 7:30 or 17.30 (24-hour); Enter moves to the next box. Hours worked = OUT − IN − break. Up to the full day counts as working hours, the rest is overtime. Holiday and Full day apply to every worker this week.</p>
     <div class="paygrid">
-      <div><span>Weekly wages (₹)</span><input data-pf="weeklyWages" value="${esc(e?.weeklyWages ?? w.weeklyWages ?? '')}"></div>
-      <div><span>Total Hr + O.T × ${r.otFactor}</span><b>${fmtDur(r.total)} hr</b></div>
-      <div><span>Rate per hour (weekly ÷ ${Number(ew.basisHours) || S().weekBasisHours})</span><b>${money(r.rate)}</b></div>
-      <div class="big"><span>Total wages</span><span>${money(r.wages)}</span></div>
+      <div><span>Weekly wages (₹)</span><input data-pf="weeklyWages" value="${esc(ew.weeklyWages ?? '')}"></div>
+      <div><span>Total Hr + O.T × ${r.otFactor}</span><b>${k('p-total', fmtDur(r.total) + ' hr')}</b></div>
+      <div><span>Rate per hour (weekly ÷ ${Number(ew.basisHours) || S().weekBasisHours})</span><b>${k('p-rate', money(r.rate))}</b></div>
+      <div class="big"><span>Total wages</span>${k('p-wages', money(r.wages))}</div>
       <div><span>Deduction PF/ESI (−)</span><input data-pf="pfEsi" value="${esc(e?.pfEsi || '')}"></div>
       <div><span>Advance recovered (−)</span><input data-pf="advance" value="${esc(e?.advance || '')}"></div>
       <div><span>Other adjustment (+/−)</span><input data-pf="adjust" value="${esc(e?.adjust || '')}"></div>
-      <div><span>Total payable</span><b>${money(r.totalPayable)}</b></div>
-      ${ew.payMode === 'cash' ? `<div><span>Due brought forward</span><b>${money(r.net - r.totalPayable)}</b></div><div><span>Net wages payable</span><b>${money(r.net)}</b></div><div><span>Due carried forward</span><b>${money(r.due)}</b></div>` : ''}
-      <div class="big"><span>Wages payable</span><span>₹ ${money(r.payable)}</span></div>
-    </div></div>`;
-  const dlg = $('#dlgWeek'); dlg.innerHTML = h;
-  if (focusSel) { const el = dlg.querySelector(focusSel); if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch {} } }
+      <div><span>Total payable</span><b>${k('p-tp', money(r.totalPayable))}</b></div>
+      ${ew.payMode === 'cash' ? `<div><span>Due brought forward</span><b>${k('p-bf', money(r.net - r.totalPayable))}</b></div><div><span>Net wages payable</span><b>${k('p-net', money(r.net))}</b></div><div><span>Due carried forward</span><b>${k('p-due', money(r.due))}</b></div>` : ''}
+      <div class="big"><span>Wages payable</span>${k('p-pay', '₹ ' + money(r.payable))}</div>
+    </div></div>
+    <div class="foot noprint"><button data-act="cancel">Cancel</button><button data-act="save" class="primary">Save</button></div>`;
+  return h;
+}
+function renderWeekDialog() { $('#dlgWeek').innerHTML = weekDialogHtml(); }
+// recalculate the numbers while typing, without touching the input boxes
+function updateDialogNumbers() {
+  const tmp = document.createElement('div'); tmp.innerHTML = weekDialogHtml();
+  for (const el of $('#dlgWeek').querySelectorAll('[data-k]')) {
+    const n = tmp.querySelector(`[data-k="${el.dataset.k}"]`); if (n) el.innerHTML = n.innerHTML;
+  }
 }
 $('#dlgWeek').addEventListener('click', ev => {
   const b = ev.target.closest('button'); if (!b) return;
-  if (b.dataset.act === 'close') { $('#dlgWeek').close(); render(); }
+  if (b.dataset.act === 'save') { saveNow(); $('#dlgWeek').close(); }
+  else if (b.dataset.act === 'cancel') cancelWeekDialog();
   else if (b.dataset.act === 'print') { document.body.classList.add('print-dialog'); window.print(); document.body.classList.remove('print-dialog'); }
   else if (b.dataset.nav) {
     const list = sortedWorkers(); const i = list.findIndex(x => x.id === dlgWorkerId) + Number(b.dataset.nav);
-    if (list[i]) { dlgWorkerId = list[i].id; renderWeekDialog(); }
+    if (list[i]) openWeekDialog(list[i].id);
   }
 });
+function cancelWeekDialog() {
+  if (dlgSnap) {
+    const wk = JSON.parse(dlgSnap.week);
+    if (wk) state.weeks[curWeek] = wk; else delete state.weeks[curWeek];
+    const old = JSON.parse(dlgSnap.worker);
+    const i = state.workers.findIndex(x => x.id === old.id); if (i >= 0) state.workers[i] = old;
+    dlgSnap = null; saveNow();
+  }
+  $('#dlgWeek').close();
+}
+$('#dlgWeek').addEventListener('cancel', ev => { ev.preventDefault(); cancelWeekDialog(); });   // Esc key = Cancel
 $('#dlgWeek').addEventListener('close', () => render());
-$('#dlgWeek').addEventListener('change', ev => {
+// live: store what is typed and recalculate
+$('#dlgWeek').addEventListener('input', ev => {
   const el = ev.target; const w = state.workers.find(x => x.id === dlgWorkerId); if (!w) return;
-  const e = getEntry(curWeek, w, true);
-  let sel = null;
+  if (!el.dataset.pt && !el.dataset.pf) return;
+  const e = getEntry(curWeek, w, true); const v = el.value.trim();
   if (el.dataset.pt) {
-    const d = e.days[+el.dataset.d];
-    if (el.dataset.pt === 'manualHr' || el.dataset.pt === 'manualOT' || el.dataset.pt === 'brk') d[el.dataset.pt] = parseDuration(el.value);
-    else { const v = normalizeTimeInput(el); if (v === null) return; d[el.dataset.pt] = v; }
-    sel = `[data-pt="${el.dataset.pt}"][data-d="${el.dataset.d}"]`;
-  } else if (el.dataset.pf) {
-    const n = parseFloat(el.value); e[el.dataset.pf] = isNaN(n) ? 0 : n;
+    const d = e.days[+el.dataset.d]; const pt = el.dataset.pt;
+    if (pt === 'in' || pt === 'out') {
+      const t = v ? parseTime(v) : null;
+      if (v && t === null) return;           // half-typed: wait
+      d[pt] = v ? fmtTime(t) : '';
+    } else d[pt] = parseDuration(v);
+  } else {
+    const n = parseFloat(v); e[el.dataset.pf] = isNaN(n) ? 0 : n;
     if (el.dataset.pf === 'weeklyWages' && !isNaN(n)) w.weeklyWages = n;
-    sel = `[data-pf="${el.dataset.pf}"]`;
   }
-  save(); renderWeekDialog();
-  // move focus to the next field after re-render
-  const fields = [...$('#dlgWeek').querySelectorAll('input')];
-  const cur = sel && $('#dlgWeek').querySelector(sel);
-  const i = fields.indexOf(cur); if (i >= 0 && fields[i + 1] && pendingNext) { fields[i + 1].focus(); fields[i + 1].select?.(); }
-  pendingNext = false;
+  save(); updateDialogNumbers();
 });
-let pendingNext = false;
+$('#dlgWeek').addEventListener('change', ev => {
+  const el = ev.target;
+  if (el.dataset.pt === 'in' || el.dataset.pt === 'out') normalizeTimeInput(el);
+  else if (el.dataset.hol !== undefined) {
+    const wk = getWeek(curWeek, true); const i = +el.dataset.hol;
+    wk.holidays[i] = el.checked; wk.dutyOverride[i] = null; save(); renderWeekDialog();
+  } else if (el.dataset.wd !== undefined) {
+    const wk = getWeek(curWeek, true); wk.dutyOverride[+el.dataset.wd] = parseDuration(el.value); save(); renderWeekDialog();
+  }
+});
 $('#dlgWeek').addEventListener('keydown', ev => {
-  if (ev.key === 'Enter' && ev.target.matches('input')) { ev.preventDefault(); pendingNext = true; ev.target.dispatchEvent(new Event('change', { bubbles: true })); }
+  const el = ev.target;
+  if (ev.key !== 'Enter' || !el.matches('input:not([type=checkbox])')) return;
+  ev.preventDefault();
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+  // IN → OUT → next day's IN; other boxes: the next box
+  const sel = el.dataset.pt === 'in' ? `[data-pt="out"][data-d="${el.dataset.d}"]`
+    : el.dataset.pt === 'out' ? `[data-pt="in"][data-d="${+el.dataset.d + 1}"]` : null;
+  const fields = [...$('#dlgWeek').querySelectorAll('input:not([type=checkbox])')];
+  const next = (sel && $('#dlgWeek').querySelector(sel)) || fields[fields.indexOf(el) + 1];
+  if (next) { next.focus(); next.select?.(); }
 });
 
 // ---------- workers ----------
