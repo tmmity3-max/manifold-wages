@@ -4,6 +4,8 @@ A small web app that replaces the weekly wages Excel workbook. Enter each worker
 
 It is a plain static site (HTML + JavaScript, no build step), so it deploys on Vercel as is.
 
+**Live site: https://manifold-wages.vercel.app**
+
 ## What it does
 
 - All workers listed by Sl no, grouped **By Bank**, **By Cash** and **By Cash (exact)**, with subtotals and a grand total.
@@ -39,14 +41,26 @@ For the week:
 
 Past weeks keep the wages and rules they were paid on. Changing a worker's wages or OT type in Workers applies from the week on screen onward.
 
-## Deploy on Vercel
+## Run it locally
 
-1. Sign in at vercel.com with the GitHub account that owns this repository.
-2. **Add New… → Project**, pick this repository, and click **Import**.
-3. Leave **Framework Preset** on *Other*. No build command is needed; `vercel.json` already points Vercel at the `public` folder.
-4. Click **Deploy**. Every push to the main branch redeploys automatically.
+Needs Node.js 18 or newer. There are no dependencies to install and nothing to build.
 
-To try it on your own computer instead: `npx serve public` and open the address it prints (or any static file server; opening `index.html` straight from disk won't work because the app uses JavaScript modules).
+```
+npm start     # serves the public folder (npx serve public); open the address it prints
+npm test      # runs the wage-rule tests in test/
+```
+
+Any static file server works instead of `npm start`. Opening `index.html` straight from disk won't work, because the app uses JavaScript modules.
+
+## Deploys
+
+The site is the Vercel project **manifold-wages** (team *watchlist*), connected to this GitHub repository:
+
+- Every push to `main` deploys to production at https://manifold-wages.vercel.app automatically.
+- Pushes to other branches and pull requests get their own preview URL.
+- No build command and no environment variables: `vercel.json` tells Vercel to serve the `public` folder as is (Framework Preset *Other*).
+
+To set it up again from scratch: in Vercel, **Add New… → Project**, import this repository, leave Framework Preset on *Other*, and click **Deploy**.
 
 ## Where the data lives
 
