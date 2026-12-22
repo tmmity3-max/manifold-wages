@@ -1,0 +1,7 @@
+node_modules/
+.vercel/
+*.xlsx
+*.xls
+*.csv
+wages_backup_*.json
+.DS_Store

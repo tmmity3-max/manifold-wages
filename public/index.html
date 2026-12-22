@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Weekly Wages</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top no-print">
+  <div class="brand">
+    <h1 id="companyName">Weekly Wages</h1>
+    <span class="sub">Daily IN/OUT → hours, OT and weekly wages</span>
+  </div>
+  <div class="weeknav">
+    <button id="prevWeek" title="Previous week">◀</button>
+    <input type="date" id="weekDate" title="Pick any day of the week">
+    <button id="nextWeek" title="Next week">▶</button>
+    <strong id="weekLabel"></strong>
+  </div>
+  <div class="tools">
+    <button id="btnWorkers">Workers</button>
+    <button id="btnSettings">Settings</button>
+    <button id="btnImport">Import Excel</button>
+    <button id="btnExportXlsx">Export Excel</button>
+    <button id="btnExportCsv">Export CSV</button>
+    <button id="btnBackup">Backup</button>
+    <button id="btnRestore">Restore</button>
+    <button id="btnPrint">Print</button>
+  </div>
+</header>
+
+<main>
+  <div class="print-only print-title" id="printTitle"></div>
+  <div id="empty" class="empty hidden">
+    <p>No workers yet.</p>
+    <p><button id="btnAddFirst">Add a worker</button> <button id="btnImportFirst">Import from your Excel workbook</button> <button id="btnSample">Load sample data</button></p>
+  </div>
+  <div class="tablewrap">
+    <table id="grid" class="grid"></table>
+  </div>
+  <p class="hint no-print">Type times as 7, 730, 7:30 or 17.30 (24-hour). Click a worker's name to see the full week in a pop-up. Data stays in this browser: use Backup now and then.</p>
+</main>
+
+<dialog id="dlgWeek" class="dlg wide"></dialog>
+<dialog id="dlgWorkers" class="dlg wide"></dialog>
+<dialog id="dlgSettings" class="dlg"></dialog>
+<dialog id="dlgImport" class="dlg"></dialog>
+<input type="file" id="fileRestore" accept=".json,application/json" hidden>
+<input type="file" id="fileImport" accept=".xlsx,.xls,.xlsm" hidden>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

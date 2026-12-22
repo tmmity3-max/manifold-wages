@@ -1,0 +1,11 @@
+{
+  "name": "weekly-wages",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Weekly wages calculator: daily IN/OUT times, overtime and weekly pay. Static site for Vercel.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "start": "npx --yes serve public"
+  }
+}

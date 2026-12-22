@@ -1,2 +1,83 @@
-# manifold-wages
-manifold-wages
+# Weekly Wages
+
+A small web app that replaces the weekly wages Excel workbook. Enter each worker's IN and OUT time for every day; the app works out hours, overtime and the week's wages, the same way the workbook does.
+
+It is a plain static site (HTML + JavaScript, no build step), so it deploys on Vercel as is.
+
+## What it does
+
+- All workers listed by Sl no, grouped **By Bank**, **By Cash** and **By Cash (exact)**, with subtotals and a grand total.
+- Weekly wages input for each worker, right in the list.
+- Daily IN / OUT boxes for SUN to SAT; under each day it shows the hours and overtime for that day.
+- A **Full day** box and a **Holiday** tick for every day of the week. Normal days default to 8 hrs, Sunday and holidays to 6 hrs, and both can be changed (per week, or the defaults in Settings).
+- Click a worker's name to open their **full week in a pop-up**: day, date, full day, IN, OUT, break, hours worked, working hours, overtime, total working hours, then wages, PF/ESI deduction, advance, adjustment and the amount payable. Prev / Next buttons step through workers, and Print gives a one-page sheet.
+- Add, edit, deactivate or remove workers (**Workers** button).
+- **Import Excel** reads your existing workbook (workers, and every week's IN/OUT times, holidays and deductions).
+- **Export Excel / Export CSV** of the week on screen, **Print** of the whole week, **Backup / Restore** of all data as a JSON file.
+
+Times can be typed quickly: `7`, `730`, `7:30`, `17.30` (24-hour clock). Enter moves to the next box.
+
+## Wage rules (decoded from the workbook)
+
+For each day:
+
+1. **Hours worked** = OUT − IN − break (break is 30 min by default; it can be changed per day in the pop-up). A shift past midnight is handled.
+2. **Working hours** = hours worked, up to the full day (8 hrs normally, 6 hrs on Sunday or a holiday).
+3. **Overtime** = hours worked beyond the full day.
+4. If a day has no IN/OUT (paid holiday, leave, hours given another way), hours can be typed into **Manual Hr / O.T** in the pop-up.
+
+For the week:
+
+- **Total Hr** = sum of working hours; **Total O.T** = sum of overtime.
+- **TOTAL** = Total Hr + Total O.T × 1.5 for "Extra OT 1.5" workers, or Total Hr + Total O.T for "No extra OT" workers.
+- **Rate per hour** = weekly wages ÷ 48 (6 days × 8 hrs). A worker paid on another basis (for example a 12-hour gang, weekly wages for 72 hrs) has their own "Wages for hrs" and "Full day hrs" in Workers.
+- **Total wages** = TOTAL × rate per hour.
+- **Total payable** = Total wages − PF/ESI deduction − advance recovered + other adjustment.
+- **By Bank**: the exact amount is paid.
+- **By Cash**: the amount is rounded **down** to the nearest ₹100 and the rest is carried to next week as **Due** (added to next week's net wages).
+- **By Cash (exact)**: paid in cash without rounding.
+
+Past weeks keep the wages and rules they were paid on. Changing a worker's wages or OT type in Workers applies from the week on screen onward.
+
+## Deploy on Vercel
+
+1. Sign in at vercel.com with the GitHub account that owns this repository.
+2. **Add New… → Project**, pick this repository, and click **Import**.
+3. Leave **Framework Preset** on *Other*. No build command is needed; `vercel.json` already points Vercel at the `public` folder.
+4. Click **Deploy**. Every push to the main branch redeploys automatically.
+
+To try it on your own computer instead: `npx serve public` and open the address it prints (or any static file server; opening `index.html` straight from disk won't work because the app uses JavaScript modules).
+
+## Where the data lives
+
+Everything you enter is saved in **the browser you use** (localStorage), on that device only. Nothing is sent to a server, and nothing about workers is stored in this repository.
+
+- Use **Backup** regularly; it downloads a `.json` file with every worker and week.
+- To move to another computer or browser, **Restore** that file there.
+- Clearing the browser's site data deletes the entries, so keep the backups.
+
+If several people need to see the same data from different devices, the next step would be adding a small database (for example Vercel Postgres or Supabase); the calculation code in `public/calc.js` stays the same.
+
+## Importing the old workbook
+
+Click **Import Excel** and pick the wages workbook. The importer reads the sheet whose name contains "Wages":
+
+- each week block ("01-Dec-2025 to 06-Dec-2025"), its SUN…SAT Hr / O.T columns and the IN / OUT / Min Duty / BRAKE blocks on the right;
+- workers by name, with Sl no, account number, IFSC, weekly wages, bank or cash, and whether they get extra OT (worked out from each row's TOTAL);
+- PF/ESI deduction, advance and adjustment for each week.
+
+Workers are matched by their exact name, so a name written two ways (for example with and without "(VMC)") becomes two workers; merge them by editing in Workers if needed. The Excel library used for import and export (SheetJS) loads from its CDN the first time, so that needs internet.
+
+**Do not commit the workbook or any backup file to this repository**: they contain bank account numbers. `.gitignore` already excludes `*.xlsx`, `*.csv` and backup files.
+
+## Files
+
+```
+public/index.html   page
+public/style.css    styles (incl. print layout)
+public/app.js       screens, storage, import/export
+public/calc.js      wage rules (shared with the tests)
+public/importer.js  reads the old workbook layout
+test/               node tests for the wage rules (npm test)
+vercel.json         tells Vercel to serve /public with no build
+```
