@@ -10,9 +10,10 @@ export const DEFAULT_SETTINGS = {
   weekBasisHours: 48,      // weekly wages are for this many hours (6 days x 8 hr)
   otFactor: 1.5,           // overtime weight for "Extra OT 1.5" workers
   cashRoundTo: 100,        // cash pay is rounded down to this; the rest is carried as Due
+  timeFormat: '24',        // how times are shown: '24' (17:30) or '12' (5:30 PM); always stored as 24-hour
 };
 
-/** Parse "7", "730", "0730", "7:30", "7.30", "19:05" into minutes after midnight. null if blank/invalid. */
+/** Parse "7", "730", "0730", "7:30", "7.30", "19:05", "6pm", "6:30 PM", "630a" into minutes after midnight. null if blank/invalid. */
 export function parseTime(v) {
   if (v === null || v === undefined) return null;
   if (typeof v === 'number') {
@@ -21,8 +22,11 @@ export function parseTime(v) {
     if (v >= 0 && v < 1) return Math.round(v * 1440) % 1440;
     return null;
   }
-  const s = String(v).trim();
+  let s = String(v).trim();
   if (!s) return null;
+  let ap = null;   // 'a' or 'p' when AM/PM was typed
+  const apm = s.match(/^(.*?)\s*([ap])\.?\s*(m\.?)?$/i);
+  if (apm) { s = apm[1].trim(); ap = apm[2].toLowerCase(); if (!s) return null; }
   let h, m;
   let mt = s.match(/^(\d{1,2})[:.](\d{1,2})(?::\d{1,2})?$/);
   if (mt) { h = +mt[1]; m = +mt[2]; }
@@ -31,6 +35,10 @@ export function parseTime(v) {
     if (d.length <= 2) { h = +d; m = 0; }
     else { h = +d.slice(0, d.length - 2); m = +d.slice(-2); }
   } else return null;
+  if (ap) {
+    if (h < 1 || h > 12 || m > 59) return null;
+    h = (h % 12) + (ap === 'p' ? 12 : 0);   // 12 AM = 00:xx, 12 PM = 12:xx
+  }
   if (h === 24 && m === 0) return 0;
   if (h > 23 || m > 59) return null;
   return h * 60 + m;
@@ -41,6 +49,13 @@ const num = v => (v === null || v === undefined || v === '' ? 0 : Number(v) || 0
 export function fmtTime(min) {
   if (min === null || min === undefined) return '';
   return `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+}
+
+/** Minutes after midnight -> "5:30 PM" */
+export function fmtTime12(min) {
+  if (min === null || min === undefined) return '';
+  const h = Math.floor(min / 60), m = min % 60;
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 }
 
 /** Duration in minutes -> "H:MM" (hours can exceed 24). */

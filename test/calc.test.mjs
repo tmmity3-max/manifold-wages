@@ -99,3 +99,14 @@ test('leave: no hours and no wages for the day, even if times were typed', () =>
   assert.equal(r.totalHr, 6 * 480);
   assert.equal(Math.round(r.wages), 4800);   // 6 days x 8 h at 100/hr; the leave day pays nothing
 });
+
+test('AM / PM times', () => {
+  assert.equal(parseTime('6pm'), 18 * 60);
+  assert.equal(parseTime('6:30 PM'), 18 * 60 + 30);
+  assert.equal(parseTime('630p'), 18 * 60 + 30);
+  assert.equal(parseTime('7.15 a.m.'), 7 * 60 + 15);
+  assert.equal(parseTime('12am'), 0);
+  assert.equal(parseTime('12:30pm'), 12 * 60 + 30);
+  assert.equal(parseTime('13pm'), null);
+  assert.equal(parseTime('17:30'), 17 * 60 + 30);   // 24-hour still works
+});

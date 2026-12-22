@@ -17,7 +17,7 @@ It is a plain static site (HTML + JavaScript, no build step), so it deploys on V
 - **Import Excel** reads your existing workbook (workers, and every week's IN/OUT times, holidays and deductions).
 - **Export Excel / Export CSV** of the week on screen, **Print** of the whole week, **Backup / Restore** of all data as a JSON file.
 
-Times can be typed quickly: `7`, `730`, `7:30`, `17.30` (24-hour clock). Enter moves to the next box.
+Times can be typed quickly: `7`, `730`, `7:30`, `17.30` (24-hour clock), or with AM/PM: `5:30 pm`, `530p`, `6am`. Enter moves to the next box. **Settings → Time format** switches the boxes between 24-hour (17:30, the default) and 12-hour AM/PM (5:30 PM). In 12-hour mode an OUT typed without am/pm that would fall before a morning IN is read as PM (IN `8`, OUT `5` = 8:00 AM to 5:00 PM). Times are always stored as 24-hour, so switching the format changes nothing in the wages.
 
 ## Wage rules (decoded from the workbook)
 

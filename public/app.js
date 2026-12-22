@@ -1,5 +1,5 @@
 import {
-  DAYS, DEFAULT_SETTINGS, parseTime, fmtTime, fmtDur, weekStart, addDays,
+  DAYS, DEFAULT_SETTINGS, parseTime, fmtTime, fmtTime12, fmtDur, weekStart, addDays,
   fmtDate, dueBefore, calcWorkerWeek, effectiveWorker, SNAPSHOT_FIELDS, weekDuties,
 } from './calc.js';
 import { importWorkbook } from './importer.js';
@@ -139,14 +139,29 @@ function refreshRowSoft(id) {
   for (const c of tmp.children) { const el = document.querySelector(`#grid [data-c="${c.dataset.c}"]`); if (el) el.innerHTML = c.innerHTML; }
 }
 
-function normalizeTimeInput(el) {
+const is12 = () => S().timeFormat === '12';
+/** stored "HH:MM" -> what is shown in the box (24-hour, or 12-hour with AM/PM) */
+function showTime(v) {
+  const t = parseTime(v);
+  return t === null ? (v || '') : is12() ? fmtTime12(t) : fmtTime(t);
+}
+/** What was typed in an IN/OUT box -> minutes. In 12-hour mode an OUT typed without AM/PM
+ *  that would come before IN is read as PM (IN 8 AM, OUT "5" -> 5 PM). */
+function typedTime(v, pt, day) {
+  let t = parseTime(v);
+  if (t === null || !is12() || pt !== 'out' || /[ap]/i.test(v)) return t;
+  const tin = parseTime(day?.in);
+  if (tin !== null && t < 720 && t <= tin && t + 720 > tin) t += 720;
+  return t;
+}
+function normalizeTimeInput(el, day) {
   const v = el.value.trim();
   if (!v) { el.classList.remove('bad'); return ''; }
-  const t = parseTime(v);
+  const t = typedTime(v, el.dataset.pt, day);
   if (t === null) { el.classList.add('bad'); return null; }
   el.classList.remove('bad');
-  el.value = fmtTime(t);
-  return el.value;
+  el.value = showTime(fmtTime(t));
+  return fmtTime(t);
 }
 
 $('#grid').addEventListener('input', ev => {
@@ -235,15 +250,15 @@ function weekDialogHtml() {
       <td><input type="checkbox" data-hol="${i}" ${hol[i] ? 'checked' : ''}></td>
       <td><input type="checkbox" data-leave="${i}" ${lv ? 'checked' : ''}></td>
       <td><input class="tin" data-wd="${i}" value="${fmtDur(dr.dutyMin)}"></td>
-      <td><input class="tin big" data-pt="in" data-d="${i}" value="${esc(d.in || '')}" placeholder="${lv ? 'Leave' : 'IN'}" inputmode="decimal" ${dis}></td>
-      <td><input class="tin big" data-pt="out" data-d="${i}" value="${esc(d.out || '')}" placeholder="${lv ? 'Leave' : 'OUT'}" inputmode="decimal" ${dis}></td>
+      <td><input class="tin big" data-pt="in" data-d="${i}" value="${esc(showTime(d.in))}" placeholder="${lv ? 'Leave' : 'IN'}" inputmode="${is12() ? 'text' : 'decimal'}" ${dis}></td>
+      <td><input class="tin big" data-pt="out" data-d="${i}" value="${esc(showTime(d.out))}" placeholder="${lv ? 'Leave' : 'OUT'}" inputmode="${is12() ? 'text' : 'decimal'}" ${dis}></td>
       <td><input class="tin" data-pt="brk" data-d="${i}" value="${d.brk === null || d.brk === undefined || d.brk === '' ? '' : fmtDur(d.brk)}" placeholder="${fmtDur(S().breakMin)}" title="Blank = default break" ${dis}></td>
       <td class="num">${k('hw' + i, dr.hourWork ? fmtDur(dr.hourWork) : '')}</td><td class="num">${k('wh' + i, dr.working ? fmtDur(dr.working) : '')}</td>
       <td class="num otc">${k('ot' + i, dr.ot ? fmtDur(dr.ot) : '')}</td><td class="num">${k('tw' + i, dr.totalWorking ? fmtDur(dr.totalWorking) : '')}</td>
       <td><input class="tin" data-pt="manualHr" data-d="${i}" value="${d.manualHr ? fmtDur(d.manualHr) : ''}" placeholder="Hr" ${dis}> <input class="tin" data-pt="manualOT" data-d="${i}" value="${d.manualOT ? fmtDur(d.manualOT) : ''}" placeholder="OT" ${dis}></td></tr>`;
   });
   h += `</tbody><tfoot><tr><td colspan="8">Total (${k('days', daysWorked(r) + ' days' + (leaveDays(r) ? ', ' + leaveDays(r) + ' leave' : ''))})</td><td class="num">${k('thw', fmtDur(r.days.reduce((a, d) => a + d.hourWork, 0)))}</td><td class="num">${k('thr', fmtDur(r.totalHr))}</td><td class="num">${k('tot', fmtDur(r.totalOT))}</td><td class="num">${k('ttl', fmtDur(r.total))}</td><td></td></tr></tfoot></table>
-    <p class="hint noprint">Type times as 7, 730, 7:30 or 17.30 (24-hour); Enter moves to the next box. Hours worked = OUT − IN − break. Up to the full day counts as working hours, the rest is overtime. Holiday and Full day apply to every worker this week. Tick Leave for a day this worker was on leave: no hours and no wages for that day.</p>
+    <p class="hint noprint">Type times as ${is12() ? '7, 7:30, 5:30 pm or 530p (an OUT without am/pm after a morning IN is taken as PM)' : '7, 730, 7:30 or 17.30 (24-hour); 5:30 pm also works'}. Enter moves to the next box. Hours worked = OUT − IN − break. Up to the full day counts as working hours, the rest is overtime. Holiday and Full day apply to every worker this week. Tick Leave for a day this worker was on leave: no hours and no wages for that day.</p>
     <div class="paygrid">
       <div><span>Weekly wages (₹)</span><input data-pf="weeklyWages" value="${esc(ew.weeklyWages ?? '')}"></div>
       <div><span>Total Hr + O.T × ${r.otFactor}</span><b>${k('p-total', fmtDur(r.total) + ' hr')}</b></div>
@@ -297,7 +312,7 @@ $('#dlgWeek').addEventListener('input', ev => {
   if (el.dataset.pt) {
     const d = e.days[+el.dataset.d]; const pt = el.dataset.pt;
     if (pt === 'in' || pt === 'out') {
-      const t = v ? parseTime(v) : null;
+      const t = v ? typedTime(v, pt, d) : null;
       if (v && t === null) return;           // half-typed: wait
       d[pt] = v ? fmtTime(t) : '';
     } else d[pt] = parseDuration(v);
@@ -309,7 +324,12 @@ $('#dlgWeek').addEventListener('input', ev => {
 });
 $('#dlgWeek').addEventListener('change', ev => {
   const el = ev.target;
-  if (el.dataset.pt === 'in' || el.dataset.pt === 'out') normalizeTimeInput(el);
+  if (el.dataset.pt === 'in' || el.dataset.pt === 'out') {
+    const w = state.workers.find(x => x.id === dlgWorkerId);
+    const d = getEntry(curWeek, w, true).days[+el.dataset.d];
+    const v = normalizeTimeInput(el, d);
+    if (v !== null && d[el.dataset.pt] !== v) { d[el.dataset.pt] = v; save(); updateDialogNumbers(); }
+  }
   else if (el.dataset.leave !== undefined) {
     const w = state.workers.find(x => x.id === dlgWorkerId);
     const d = getEntry(curWeek, w, true).days[+el.dataset.leave];
@@ -396,6 +416,7 @@ function openSettings() {
   const s = S();
   $('#dlgSettings').innerHTML = `<div class="dh2"><h2>Settings</h2></div><div class="body"><div class="form">
     <label>Company / sheet title</label><input data-s="companyName" value="${esc(state.companyName || '')}">
+    <label>Time format</label><select data-s="timeFormat"><option value="24" ${s.timeFormat !== '12' ? 'selected' : ''}>24-hour (17:30)</option><option value="12" ${s.timeFormat === '12' ? 'selected' : ''}>12-hour AM / PM (5:30 PM)</option></select>
     <label>Full day on working days (hrs)</label><input data-s="normalDutyMin" value="${fmtDur(s.normalDutyMin)}">
     <label>Full day on Sunday / holiday (hrs)</label><input data-s="holidayDutyMin" value="${fmtDur(s.holidayDutyMin)}">
     <label>Break deducted each day (hrs)</label><input data-s="breakMin" value="${fmtDur(s.breakMin)}">
@@ -409,6 +430,7 @@ function openSettings() {
 $('#dlgSettings').addEventListener('change', ev => {
   const el = ev.target; const k = el.dataset.s; if (!k) return;
   if (k === 'companyName') state.companyName = el.value.trim();
+  else if (k === 'timeFormat') state.settings.timeFormat = el.value;
   else if (k.endsWith('Min')) { const m = parseDuration(el.value); if (m !== null) state.settings[k] = m; }
   else { const n = parseFloat(el.value); if (!isNaN(n) && n > 0) state.settings[k] = n; }
   save();
@@ -424,7 +446,7 @@ function weekRows() {
   for (const g of ['bank', 'cash', 'cash-exact']) for (const w of sortedWorkers().filter(x => (effectiveWorker(x, getEntry(curWeek, x)).payMode || 'bank') === g)) {
     const r = computeRow(w); const e = getEntry(curWeek, w);
     const row = [w.sl, w.name, PAY_LABEL[g], w.bankAcct || '', w.ifsc || '', Number(effectiveWorker(w, e).weeklyWages) || 0];
-    DAYS.forEach((_, i) => { const d = e?.days?.[i] || {}; row.push(d.leave ? 'LEAVE' : d.in || '', d.leave ? 'LEAVE' : d.out || '', fmtDur(r.days[i].working), fmtDur(r.days[i].ot)); });
+    DAYS.forEach((_, i) => { const d = e?.days?.[i] || {}; row.push(d.leave ? 'LEAVE' : showTime(d.in), d.leave ? 'LEAVE' : showTime(d.out), fmtDur(r.days[i].working), fmtDur(r.days[i].ot)); });
     const r2 = v => Math.round(v * 100) / 100;
     row.push(fmtDur(r.totalHr), fmtDur(r.totalOT), fmtDur(r.total), r2(r.wages), r.pfEsi, r.advance, r.adjust, r2(r.totalPayable), r2(r.net - r.totalPayable), r2(r.net), r2(r.due), r2(r.payable));
     rows.push(row);

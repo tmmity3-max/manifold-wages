@@ -56,7 +56,7 @@ table.duty tr.hol td { background: var(--hol); }
 table.duty tr.leave td { background:#fee2e2; color:#6b7280; }
 table.duty input:disabled { background:#f3f4f6; }
 .tag.leave { color:#b91c1c; margin:0; }
-table.duty .tin.big { width:60px; font-size:14px; padding:4px; }
+table.duty .tin.big { width:84px; font-size:14px; padding:4px; }
 table.duty td.otc { color: var(--ot); font-weight:600; }
 dialog::backdrop { background: rgba(15,23,42,.45); }
 .dlg .dh2 { display:flex; align-items:center; gap:10px; padding:10px 14px; background:#e8edf4; position: sticky; top:0; z-index:2; }
