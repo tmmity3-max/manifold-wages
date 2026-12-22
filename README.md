@@ -26,7 +26,8 @@ For each day:
 1. **Hours worked** = OUT − IN − break (break is 30 min by default; it can be changed per day in the pop-up). A shift past midnight is handled.
 2. **Working hours** = hours worked, up to the full day (8 hrs normally, 6 hrs on Sunday or a holiday).
 3. **Overtime** = hours worked beyond the full day.
-4. If a day has no IN/OUT (paid holiday, leave, hours given another way), hours can be typed into **Manual Hr / O.T** in the pop-up.
+4. **Leave**: tick Leave on a day in the pop-up when the worker was on leave. That day counts no hours and no wages (its IN/OUT boxes are cleared and locked), and the main list shows the leave days under Days worked.
+5. If a day has no IN/OUT (paid holiday, leave, hours given another way), hours can be typed into **Manual Hr / O.T** in the pop-up.
 
 For the week:
 

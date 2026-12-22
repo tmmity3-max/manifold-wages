@@ -90,3 +90,12 @@ test('due carries across stored weeks', () => {
   near(dueBefore(worker, weeks, '2026-01-11', S), r1.due, 'due b/f');
   assert.equal(weekStart('2026-01-08'), '2026-01-04');
 });
+
+test('leave: no hours and no wages for the day, even if times were typed', () => {
+  const d = calcDay({ in: '08:00', out: '18:00', leave: true }, 480, 1.5, S);
+  assert.equal(d.working, 0); assert.equal(d.ot, 0); assert.equal(d.totalWorking, 0); assert.equal(d.leave, true);
+  const days = Array.from({ length: 7 }, (_, i) => ({ in: '08:00', out: '16:30', leave: i === 3 }));
+  const r = calcWeek({ weeklyWages: 4800, otMode: '1.5', payMode: 'bank' }, { days }, [480, 480, 480, 480, 480, 480, 480], S);
+  assert.equal(r.totalHr, 6 * 480);
+  assert.equal(Math.round(r.wages), 4800);   // 6 days x 8 h at 100/hr; the leave day pays nothing
+});

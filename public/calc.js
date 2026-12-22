@@ -52,7 +52,8 @@ export function fmtDur(min) {
 
 /**
  * One day.
- * day: { in, out, brk (minutes or null = default), manualHr, manualOT (minutes, used only when IN/OUT are blank) }
+ * day: { in, out, brk (minutes or null = default), manualHr, manualOT (minutes, used only when IN/OUT are blank),
+ *        leave (true = on leave: no hours, no wages for the day) }
  * dutyMin: full-day duty for that day (8 h normally, 6 h Sunday/holiday)
  * otFactor: 1.5 or 1
  */
@@ -60,6 +61,7 @@ export function calcDay(day, dutyMin, otFactor, settings = DEFAULT_SETTINGS) {
   const tin = parseTime(day?.in);
   const tout = parseTime(day?.out);
   const brk = day?.brk === null || day?.brk === undefined || day?.brk === '' ? settings.breakMin : Number(day.brk) || 0;
+  if (day?.leave) return { inMin: null, outMin: null, brk, dutyMin, hourWork: 0, working: 0, ot: 0, manual: false, leave: true, totalWorking: 0 };
   let hourWork = 0;
   if (tin !== null && tout !== null && tin !== tout) {
     const span = (tout - tin + 1440) % 1440;   // handles night shift past midnight
@@ -74,7 +76,7 @@ export function calcDay(day, dutyMin, otFactor, settings = DEFAULT_SETTINGS) {
   }
   return {
     inMin: tin, outMin: tout, brk, dutyMin,
-    hourWork, working, ot, manual,
+    hourWork, working, ot, manual, leave: false,
     totalWorking: working + ot * otFactor,
   };
 }
