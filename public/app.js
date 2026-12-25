@@ -1,7 +1,8 @@
 import {
   DAYS, parseTime, fmtTime, fmtTime12, fmtDur, weekStart, addDays,
-  fmtDate, dueBefore, calcWorkerWeek, effectiveWorker, SNAPSHOT_FIELDS, weekDuties,
+  fmtDate, dueBefore, calcWorkerWeek, effectiveWorker, SNAPSHOT_FIELDS, weekDuties, SETTING_CHOICES,
 } from './calc.js';
+import { monthReport, addMonths, monthName, pfCeiling } from './monthly.js';
 import { importWorkbook } from './importer.js';
 import { emptyState, cleanSettings } from './sync.js';
 import * as cloud from './cloud.js';
@@ -351,11 +352,75 @@ $('#dlgWeek').addEventListener('keydown', ev => {
   if (next) { next.focus(); next.select?.(); }
 });
 
+// ---------- monthly earnings, PF and ESI ----------
+let curMonth = null;
+function openMonth() {
+  // the month of today when this week is on screen, else the month the week on screen ends in
+  curMonth = (weekStart(todayISO()) === curWeek ? todayISO() : addDays(curWeek, 6)).slice(0, 7);
+  renderMonth();
+  $('#dlgMonth').showModal();
+}
+const rupees = v => (Math.round(v) || 0).toLocaleString('en-IN');
+const MONTH_COLS = [   // [heading, field, kind, group]
+  ['Days', 'days', 'n', 0], ['Leave', 'leave', 'n', 0], ['Working<br>Hr', 'hr', 'h', 0], ['Over<br>time', 'ot', 'h', 0],
+  ['Normal<br>earnings', 'normal', 'm', 1], ['Overtime<br>earnings', 'overtime', 'm', 1], ['Gross<br>earnings', 'gross', 'm b', 1],
+  ['PF<br>wages', 'pfWages', 'r', 2], ['PF', 'pf', 'r', 2], ['ESI<br>wages', 'esiWages', 'r', 2], ['ESI', 'esi', 'r', 2], ['PF + ESI<br>due', 'due', 'r b', 2], ['Already cut<br>in weekly pay', 'cut', 'm', 2], ['Balance<br>to cut', 'balance', 'm b', 2],
+  ['Pension<br>EPS', 'eps', 'r', 3], ['PF', 'epf', 'r', 3], ['EDLI', 'edli', 'r', 3], ['PF<br>admin', 'admin', 'r', 3], ['ESI', 'esiEmployer', 'r', 3], ['Employer<br>total', 'employer', 'r b', 3],
+];
+const MONTH_GROUPS = ['Attendance', 'Earnings ₹', "From the worker's pay ₹", 'Paid by the employer ₹'];
+const monthRows = () => monthReport(sortedWorkers(true), state.weeks, curMonth, S());
+function renderMonth() {
+  const { rows, total } = monthRows();
+  const cells = r => MONTH_COLS.map(([, f, kind]) => {
+    const v = r[f], k = kind[0];
+    return `<td class="num ${kind.slice(2)}">${k === 'h' ? fmtDur(v) : k === 'm' ? money(v) : k === 'n' ? v || '' : rupees(v)}</td>`;
+  }).join('');
+  let h = `<div class="dh2"><h2>${esc(state.companyName || 'Weekly Wages')}: earnings, PF and ESI <small>${monthName(curMonth)}${S().monthBy === 'weeks' ? ' (weeks ending in this month)' : ''}</small></h2>
+    <span class="noprint"><button data-m="-1" title="Previous month">◀</button> <input type="month" id="monthPick" value="${curMonth}" aria-label="Month"> <button data-m="1" title="Next month">▶</button>
+    <button data-act="xlsx">Export Excel</button> <button data-act="print">Print</button> <button class="primary" data-act="close">Close</button></span></div><div class="body">`;
+  if (!rows.length) h += `<p>No duty entered in ${monthName(curMonth)}.</p>`;
+  else {
+    h += `<table><thead><tr><th colspan="2"></th>${MONTH_GROUPS.map((g, i) => `<th colspan="${MONTH_COLS.filter(c => c[3] === i).length}">${g}</th>`).join('')}</tr>
+      <tr><th>Sl</th><th>Worker name</th>${MONTH_COLS.map(c => `<th>${c[0]}</th>`).join('')}</tr></thead><tbody>`;
+    for (const r of rows) h += `<tr><td>${esc(r.worker.sl)}</td><td class="l">${esc(r.worker.name)}${r.overEsiLimit ? '<br><span class="tag warn" style="margin:0">above ESI limit</span>' : ''}</td>${cells(r)}</tr>`;
+    h += `</tbody><tfoot><tr><td></td><td class="l">Total</td>${cells(total)}</tr></tfoot></table>`;
+  }
+  h += `<p class="hint">Gross earnings are wages for hours worked, without advances and adjustments. ${S().monthBy === 'weeks' ? 'Weeks count whole, in the month they end in.' : 'A week that falls in two months is split day by day.'}
+    <b>Balance to cut</b> = PF + ESI due − the PF/ESI already cut in weeks ending in this month; enter it as PF/ESI deduction in the last of those weeks.
+    PF limit used: ₹${rupees(pfCeiling(curMonth, S()))} a month.${curMonth === '2026-09' ? ' The limit rose to ₹25,000 on 17-Sep-2026, so check September by hand for anyone above ₹15,000.' : ''}
+    “Above ESI limit”: someone already covered stays covered until the half-year ends (30 Sep / 31 Mar); after that untick ESI in Workers.
+    Rates are in Settings; who is covered is in Workers. A company-wide minimum PF admin charge may apply and is not added. Have your PF/ESI consultant confirm the figures before filing.</p></div>`;
+  $('#dlgMonth').innerHTML = h;
+}
+$('#dlgMonth').addEventListener('click', ev => {
+  const b = ev.target.closest('button'); if (!b) return;
+  if (b.dataset.act === 'close') $('#dlgMonth').close();
+  else if (b.dataset.act === 'print') { document.body.classList.add('print-month'); window.print(); document.body.classList.remove('print-month'); }
+  else if (b.dataset.act === 'xlsx') exportMonth();
+  else if (b.dataset.m) { curMonth = addMonths(curMonth, +b.dataset.m); renderMonth(); $('#dlgMonth').querySelector(`[data-m="${b.dataset.m}"]`).focus(); }
+});
+$('#dlgMonth').addEventListener('change', ev => { if (ev.target.id === 'monthPick' && ev.target.value) { curMonth = ev.target.value; renderMonth(); } });
+async function exportMonth() {
+  const { rows, total } = monthRows();
+  if (!rows.length) { alert('Nothing to export for this month.'); return; }
+  let XLSX;
+  try { XLSX = await loadXLSX(); } catch (e) { alert('Could not load the Excel library (needs internet).\n' + e.message); return; }
+  const side = ['', '', ' (worker)', ' (employer)'];
+  const val = r => MONTH_COLS.map(([, f, kind]) => kind[0] === 'h' ? fmtDur(r[f]) : r2(r[f]));
+  const out = [[`${state.companyName || 'Weekly Wages'} — Earnings, PF and ESI, ${monthName(curMonth)}`], [],
+    ['Sl', 'Worker name', 'UAN', 'ESI number', ...MONTH_COLS.map(([t, f, , g]) => t.replace(/<br>/g, ' ') + (['pf', 'esi', 'epf', 'esiEmployer'].includes(f) ? side[g] : '')), 'Note'],
+    ...rows.map(r => [r.worker.sl, r.worker.name, r.worker.uan || '', r.worker.esiNo || '', ...val(r), r.overEsiLimit ? 'Above ESI limit' : '']),
+    ['', 'Total', '', '', ...val(total)]];
+  const ws = XLSX.utils.aoa_to_sheet(out); ws['!cols'] = [5, 28, 15, 15, ...MONTH_COLS.map(() => 12), 16].map(wch => ({ wch }));
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, monthName(curMonth));
+  XLSX.writeFile(wb, `pf_esi_${curMonth}.xlsx`);
+}
+
 // ---------- workers ----------
 function openWorkers() {
   const list = sortedWorkers(true);
   let h = `<div class="dh2"><h2>Workers</h2><button data-act="add">+ Add worker</button><button data-act="close" class="primary">Done</button></div><div class="body">
-    <table class="wk"><thead><tr><th>Sl</th><th>Name</th><th>Weekly wages ₹</th><th>OT</th><th>Paid</th><th title="Hours the weekly wages are for. Blank = ${S().weekBasisHours}">Wages for hrs</th><th title="This worker's full day on normal days. Blank = ${fmtDur(S().normalDutyMin)}">Full day hrs</th><th>Bank A/c</th><th>IFSC</th><th title="Cash due carried before the first week in this app">Opening due</th><th>Active</th><th></th></tr></thead><tbody>`;
+    <table class="wk"><thead><tr><th>Sl</th><th>Name</th><th>Weekly wages ₹</th><th>OT</th><th>Paid</th><th title="Hours the weekly wages are for. Blank = ${S().weekBasisHours}">Wages for hrs</th><th title="This worker's full day on normal days. Blank = ${fmtDur(S().normalDutyMin)}">Full day hrs</th><th>Bank A/c</th><th>IFSC</th><th title="Cash due carried before the first week in this app">Opening due</th><th>Active</th><th title="Covered by PF">PF</th><th title="Covered by ESI">ESI</th><th title="Employer's pension share (EPS). Untick for a worker aged 58 or more">Pension</th><th>UAN</th><th>ESI number</th><th></th></tr></thead><tbody>`;
   for (const w of list) {
     h += `<tr data-id="${w.id}">
       <td style="width:50px"><input type="number" data-f="sl" value="${esc(w.sl)}"></td>
@@ -369,16 +434,19 @@ function openWorkers() {
       <td><input type="text" data-f="ifsc" value="${esc(w.ifsc ?? '')}"></td>
       <td style="width:80px"><input type="number" data-f="openingDue" value="${esc(w.openingDue ?? '')}"></td>
       <td><input type="checkbox" data-f="active" ${w.active !== false ? 'checked' : ''}></td>
+      ${['pf', 'esi', 'eps'].map(f => `<td><input type="checkbox" data-f="${f}" ${w[f] !== false ? 'checked' : ''}></td>`).join('')}
+      <td><input type="text" data-f="uan" value="${esc(w.uan ?? '')}"></td>
+      <td><input type="text" data-f="esiNo" value="${esc(w.esiNo ?? '')}"></td>
       <td><button class="danger" data-del="${w.id}">Remove</button></td></tr>`;
   }
-  h += `</tbody></table><p class="hint">Changes here apply from the week on screen (${fmtDate(curWeek)}) onwards; earlier weeks keep the wages and rules they were paid on. Untick Active for someone who has left: their past weeks stay. Remove deletes the worker and all their entries.</p></div>`;
+  h += `</tbody></table><p class="hint">Changes here apply from the week on screen (${fmtDate(curWeek)}) onwards; earlier weeks keep the wages and rules they were paid on. Untick Active for someone who has left: their past weeks stay. Untick PF or ESI for someone not covered, and Pension for someone aged 58 or more. Remove deletes the worker and all their entries.</p></div>`;
   const d = $('#dlgWorkers'); d.innerHTML = h; if (!d.open) d.showModal();
 }
 $('#dlgWorkers').addEventListener('change', ev => {
   const el = ev.target; const tr = el.closest('tr[data-id]'); if (!tr) return;
   const w = state.workers.find(x => x.id === tr.dataset.id); const f = el.dataset.f;
   if (!w) { openWorkers(); return; }   // removed meanwhile by another user
-  if (f === 'active') w.active = el.checked;
+  if (['active', 'pf', 'esi', 'eps'].includes(f)) w[f] = el.checked;
   else if (f === 'fullDayMin') { w.fullDayMin = parseDuration(el.value); el.value = w.fullDayMin ? fmtDur(w.fullDayMin) : ''; }
   else if (['sl', 'weeklyWages', 'basisHours', 'openingDue'].includes(f)) { const n = parseFloat(el.value); w[f] = isNaN(n) ? (f === 'basisHours' ? null : 0) : n; }
   else w[f] = f === 'name' ? el.value.toUpperCase().trim() || w.name : el.value.trim();
@@ -406,8 +474,11 @@ function addWorker(data = {}) {
 }
 
 // ---------- settings ----------
+const MAY_BE_ZERO = ['pfRate', 'pfEmployerRate', 'epsRate', 'edliRate', 'pfAdminRate', 'esiRate', 'esiEmployerRate', 'esiFreeDaily', 'otLeaveOutMax'];
 function openSettings() {
   const s = S();
+  const rate = (label, k) => `<label>${label}</label><input data-s="${k}" value="${s[k]}" inputmode="decimal" aria-label="${label}">`;
+  const choice = (label, k, o) => `<label>${label}</label><select data-s="${k}" aria-label="${label}">${Object.entries(o).map(([v, t]) => `<option value="${v}" ${s[k] === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
   $('#dlgSettings').innerHTML = `<div class="dh2"><h2>Settings</h2></div><div class="body"><div class="form">
     <label>Sheet title (login name stays the same)</label><input data-s="companyName" value="${esc(state.companyName || '')}">
     <label>Time format</label><select data-s="timeFormat"><option value="24" ${s.timeFormat !== '12' ? 'selected' : ''}>24-hour (17:30)</option><option value="12" ${s.timeFormat === '12' ? 'selected' : ''}>12-hour AM / PM (5:30 PM)</option></select>
@@ -417,16 +488,31 @@ function openSettings() {
     <label>Weekly wages are for (hrs)</label><input data-s="weekBasisHours" value="${s.weekBasisHours}">
     <label>Extra OT factor</label><input data-s="otFactor" value="${s.otFactor}">
     <label>Round cash pay down to (₹)</label><input data-s="cashRoundTo" value="${s.cashRoundTo}">
-    </div><p class="hint">Hours can be typed as 8, 7.5 or 7:30. Changing these recalculates every week.</p></div>
+    <h3>Monthly PF and ESI</h3>
+    ${choice('Month counts by', 'monthBy', { days: 'Days (each day in its own month)', weeks: 'Whole weeks (month the week ends in)' })}
+    ${rate('PF wage limit a month (₹), from 17-Sep-2026', 'pfCeiling')}
+    ${rate('PF: worker share (%)', 'pfRate')}
+    ${rate('PF: employer share, pension included (%)', 'pfEmployerRate')}
+    ${rate('PF: of which pension, EPS (%)', 'epsRate')}
+    ${rate('EDLI (%)', 'edliRate')}
+    ${rate('PF admin charge (%)', 'pfAdminRate')}
+    ${choice('PF: count overtime as wages', 'pfOnOT', { no: 'No', yes: 'Yes' })}
+    ${rate('ESI: worker share (%)', 'esiRate')}
+    ${rate('ESI: employer share (%)', 'esiEmployerRate')}
+    ${rate('ESI wage limit a month (₹)', 'esiLimit')}
+    ${rate('ESI: no worker share up to daily average (₹)', 'esiFreeDaily')}
+    ${choice('ESI: count overtime as wages', 'esiOnOT', { yes: 'Yes', no: 'No' })}
+    ${rate('Most overtime left out of wages (% of gross)', 'otLeaveOutMax')}
+    </div><p class="hint">PF and ESI rates were checked in December 2026 from published payroll guides. Months before October 2026 use the earlier PF limit of ₹15,000. Guides differ on overtime for ESI under the new labour code: ask your consultant.</p><p class="hint">Hours can be typed as 8, 7.5 or 7:30. Changing these recalculates every week.</p></div>
     <div class="foot"><button class="primary" data-act="close">Done</button></div>`;
   $('#dlgSettings').showModal();
 }
 $('#dlgSettings').addEventListener('change', ev => {
   const el = ev.target; const k = el.dataset.s; if (!k) return;
   if (k === 'companyName') state.companyName = el.value.trim();
-  else if (k === 'timeFormat') state.settings.timeFormat = el.value;
+  else if (SETTING_CHOICES[k]) state.settings[k] = el.value;
   else if (k.endsWith('Min')) { const m = parseDuration(el.value); if (m !== null) state.settings[k] = m; }
-  else { const n = parseFloat(el.value); if (!isNaN(n) && n > 0) state.settings[k] = n; }
+  else { const n = parseFloat(el.value); if (n > 0 || (n === 0 && MAY_BE_ZERO.includes(k))) state.settings[k] = n; el.value = state.settings[k]; }
   save();
 });
 $('#dlgSettings').addEventListener('click', ev => { if (ev.target.dataset.act === 'close') { $('#dlgSettings').close(); render(); } });
@@ -612,6 +698,7 @@ function loadSample() {
 }
 
 // ---------- wiring ----------
+$('#btnMonth').onclick = openMonth;
 $('#btnWorkers').onclick = openWorkers;
 $('#btnSettings').onclick = openSettings;
 $('#btnImport').onclick = openImport;
@@ -662,6 +749,7 @@ function onRemote(applied, kept) {
     if (kept.some(k => mine.includes(k))) alert('Another user has just changed this worker or week too. Save replaces their change with yours; Cancel keeps theirs.');
   }
   keepFocus($('#grid'), render);
+  if ($('#dlgMonth').open) keepFocus($('#dlgMonth'), renderMonth);
 }
 /** Redraw without losing the box being typed in. */
 function keepFocus(root, draw) {

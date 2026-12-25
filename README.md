@@ -14,6 +14,7 @@ It is a plain static site (HTML + JavaScript, no build step), so it deploys on V
 - In the pop-up, a **Full day** box and a **Holiday** tick for every day of the week (they apply to all workers that week). Normal days default to 8 hrs, Sunday and holidays to 6 hrs, and both can be changed (per week, or the defaults in Settings).
 - The duty pop-up shows day, date, holiday, full day, IN, OUT, break, hours worked, working hours, overtime and total hours, then wages, PF/ESI deduction, advance, adjustment and the amount payable. **Save** keeps the changes; **Cancel** (or Esc) throws away everything changed since the pop-up opened. Prev / Next worker buttons step through workers, and Print gives a one-page sheet.
 - Add, edit, deactivate or remove workers (**Workers** button).
+- **Monthly PF/ESI**: every worker's days, hours, normal, overtime and gross earnings for a calendar month, with the PF and ESI of worker and employer, what was already cut in the weekly pay, and the balance to cut. Print it or export it to Excel.
 - **Import Excel** reads your existing workbook (workers, and every week's IN/OUT times, holidays and deductions).
 - **Export Excel (all workers)**: one file for the week on screen with every worker at once: a **Summary** sheet (one row per worker: wages, OT, days, leave, totals, payable), an **All duty** sheet (each worker's day-by-day IN / OUT, hours and OT, one block after another), and **one sheet per worker** laid out like the duty pop-up.
 - **Export CSV** of the week on screen, **Print** of the whole week, **Backup / Restore** of all data as a JSON file.
@@ -42,6 +43,15 @@ For the week:
 - **By Cash (exact)**: paid in cash without rounding.
 
 Past weeks keep the wages and rules they were paid on. Changing a worker's wages or OT type in Workers applies from the week on screen onward.
+
+## Monthly PF and ESI
+
+- A week that falls in two months is split day by day (or, in Settings, counted whole in the month it ends in). Gross = working hours × rate + overtime × 1.5 × rate; advances and adjustments are not part of it.
+- **PF** 12% + 12% on wages up to ₹25,000 a month (from 17-Sep-2026; months before October 2026 use ₹15,000). Of the employer's share 8.33% is pension (EPS); EDLI 0.5% and admin 0.5% come on top. Each amount is rounded to the nearest rupee.
+- **ESI** 0.75% + 3.25%, each rounded up to the next rupee. No worker share when the average daily wage is ₹176 or less. Workers above ₹21,000 (without overtime) are flagged, not removed.
+- **Overtime** is left out of PF wages, except the part above half of the gross, and counted for ESI. Guides differ on ESI since the labour codes, so both are settings.
+- PF, ESI and Pension can be unticked for each worker in Workers.
+- The rates (December 2026) come from published payroll guides, not from the gazette. Have a consultant confirm them, and change them in Settings when the rules change. A company-wide minimum admin charge is not added.
 
 ## Companies and logins
 
@@ -123,6 +133,7 @@ public/index.html   page
 public/style.css    styles (incl. print layout)
 public/app.js       screens, storage, import/export
 public/calc.js      wage rules (shared with the tests)
+public/monthly.js   monthly earnings, PF and ESI rules (shared with the tests)
 public/importer.js  reads the old workbook layout
 public/login.js     login, register, users and password windows
 public/cloud.js     Firebase logins and Firestore saving

@@ -6,7 +6,7 @@
 //   w/<worker>        one worker
 //   m/<week>          holidays and full-day hours of a week
 //   e/<week>/<worker> one worker's duty entry in a week
-import { DEFAULT_SETTINGS } from './calc.js';
+import { DEFAULT_SETTINGS, SETTING_CHOICES } from './calc.js';
 
 /** JSON text with sorted keys, so the same data always gives the same text. */
 export function canon(v) {
@@ -20,7 +20,7 @@ export function canon(v) {
 export function cleanSettings(s = {}) {
   const out = {};
   for (const [k, def] of Object.entries(DEFAULT_SETTINGS)) {
-    if (k === 'timeFormat') out[k] = s[k] === '12' ? '12' : '24';
+    if (SETTING_CHOICES[k]) out[k] = SETTING_CHOICES[k].includes(s[k]) ? s[k] : def;
     else { const n = Number(s[k]); out[k] = s[k] === undefined || s[k] === null || !isFinite(n) ? def : n; }
   }
   return out;

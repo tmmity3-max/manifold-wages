@@ -11,7 +11,20 @@ export const DEFAULT_SETTINGS = {
   otFactor: 1.5,           // overtime weight for "Extra OT 1.5" workers
   cashRoundTo: 100,        // cash pay is rounded down to this; the rest is carried as Due
   timeFormat: '24',        // how times are shown: '24' (17:30) or '12' (5:30 PM); always stored as 24-hour
+  // monthly PF and ESI (rates in %, checked December 2026)
+  monthBy: 'days',         // 'days': each day in its own month; 'weeks': whole weeks, by the month the week ends in
+  pfCeiling: 25000,        // PF wage limit a month, from 17-Sep-2026
+  pfRate: 12, pfEmployerRate: 12, epsRate: 8.33, edliRate: 0.5, pfAdminRate: 0.5,
+  pfOnOT: 'no',            // count overtime as PF wages
+  esiRate: 0.75, esiEmployerRate: 3.25,
+  esiLimit: 21000,         // ESI wage limit a month
+  esiFreeDaily: 176,       // no worker share up to this average daily wage
+  esiOnOT: 'yes',          // count overtime as ESI wages
+  otLeaveOutMax: 50,       // overtime left out of wages, at most this % of the gross
 };
+
+/** Settings that are a choice, with their allowed values. */
+export const SETTING_CHOICES = { timeFormat: ['24', '12'], monthBy: ['days', 'weeks'], pfOnOT: ['no', 'yes'], esiOnOT: ['yes', 'no'] };
 
 /** Parse "7", "730", "0730", "7:30", "7.30", "19:05", "6pm", "6:30 PM", "630a" into minutes after midnight. null if blank/invalid. */
 export function parseTime(v) {
