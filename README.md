@@ -43,13 +43,35 @@ For the week:
 
 Past weeks keep the wages and rules they were paid on. Changing a worker's wages or OT type in Workers applies from the week on screen onward.
 
+## Companies and logins
+
+- **Register company** on the login screen makes a new company. Its name is what everyone types to log in, so each name can be used once. The person who registers becomes its admin.
+- Everyone logs in with **company name + user ID + password** (capital or small letters and extra spaces in the name do not matter). There is no Google login and no e-mail address. User IDs belong to one company, so two companies can both have a `ravi`.
+- Admins open **Users** to add people, change roles, set a new password or remove someone. Removing a user or setting a new password ends their access straight away.
+- **User** role: all wages work. **Admin** role: also Users, Restore and "replace all data" on import.
+- Several people can work at once; changes appear on the other screens within moments. Each worker's week is saved separately.
+- Keep **two admins** per company. If the only admin forgets the password, nobody in the company can reset it.
+- Anyone who can open the site can register a new, empty company. They cannot see any other company.
+
+## Set up Firebase (once)
+
+1. At https://console.firebase.google.com choose **Create a project**. Google Analytics is not needed.
+2. **Authentication → Get started → Sign-in method → Email/Password → Enable → Save.** Leave Google off. (The app makes hidden internal e-mail names; users never see them.)
+3. **Firestore Database → Create database → Production mode.** Location **asia-south1 (Mumbai)** suits India; it cannot be changed later.
+4. Publish the security rules: **Firestore Database → Rules**, replace everything with the contents of `firestore.rules`, **Publish**. Do this before entering real data. (Or `npx firebase login`, then `npx firebase deploy --only firestore --project YOUR-PROJECT-ID`, which also sets the index exemption.)
+5. **Project settings → General → Your apps → Web (</>)**, register an app, and copy the config values into `public/firebase-config.js`. They are not secret; the rules protect the data.
+
+Whenever `firestore.rules` changes, publish it again: a Vercel deploy does not do that.
+
 ## Run it locally
 
-Needs Node.js 18 or newer. There are no dependencies to install and nothing to build.
+Needs Node.js 20 or newer. The site itself has nothing to install or build; `npm install` is only for the Firebase test tools, which also need Java 21 or newer.
 
 ```
 npm start     # serves the public folder (npx serve public); open the address it prints
-npm test      # runs the wage-rule tests in test/
+npm test      # wage rules and data sync
+npm run test:rules   # security rules, on the local Firestore emulator
+npm run emulators    # local Firebase; then open http://localhost:PORT/?emulator=1
 ```
 
 Any static file server works instead of `npm start`. Opening `index.html` straight from disk won't work, because the app uses JavaScript modules.
@@ -60,19 +82,27 @@ The site is the Vercel project **manifold-wages** (team *watchlist*), connected 
 
 - Every push to `main` deploys to production at https://manifold-wages.vercel.app automatically.
 - Pushes to other branches and pull requests get their own preview URL.
-- No build command and no environment variables: `vercel.json` tells Vercel to serve the `public` folder as is (Framework Preset *Other*).
+- No install or build command and no environment variables: `vercel.json` tells Vercel to serve the `public` folder as is (Framework Preset *Other*).
 
 To set it up again from scratch: in Vercel, **Add New… → Project**, import this repository, leave Framework Preset on *Other*, and click **Deploy**.
 
 ## Where the data lives
 
-Everything you enter is saved in **the browser you use** (localStorage), on that device only. Nothing is sent to a server, and nothing about workers is stored in this repository.
+In Cloud Firestore, separately for each company:
 
-- Use **Backup** regularly; it downloads a `.json` file with every worker and week.
-- To move to another computer or browser, **Restore** that file there.
-- Clearing the browser's site data deletes the entries, so keep the backups.
+```
+companies/{code}                  name, settings ({code} = login name, e.g. manifold-impex)
+companies/{code}/members/{uid}    who has access, and their role
+companies/{code}/logins/{userId}  user ID -> internal sign-in name
+companies/{code}/workers/{id}     one worker
+companies/{code}/weeks/{Sunday}   holidays, full-day hours, every worker's entry
+```
 
-If several people need to see the same data from different devices, the next step would be adding a small database (for example Vercel Postgres or Supabase); the calculation code in `public/calc.js` stays the same.
+`firestore.rules` lets only a company's own members reach it. The top bar shows **Saved online** when everything has reached the server. The app needs internet; changes made while offline are lost if the page is closed before the connection returns (the browser warns first).
+
+**Backup** still downloads everything as a `.json` file. Firestore's free plan has no automatic backups, so take one regularly.
+
+**Moving from the version without logins:** open the site in the same browser as before and register or log in as admin. If the company is still empty, the app offers to move the old data online.
 
 ## Importing the old workbook
 
@@ -94,6 +124,11 @@ public/style.css    styles (incl. print layout)
 public/app.js       screens, storage, import/export
 public/calc.js      wage rules (shared with the tests)
 public/importer.js  reads the old workbook layout
-test/               node tests for the wage rules (npm test)
+public/login.js     login, register, users and password windows
+public/cloud.js     Firebase logins and Firestore saving
+public/sync.js      works out what changed and merges other users' changes
+public/firebase-config.js   your Firebase project's values
+firestore.rules     who may read and write what
+test/               node tests (npm test); test/rules: security rules
 vercel.json         tells Vercel to serve /public with no build
 ```

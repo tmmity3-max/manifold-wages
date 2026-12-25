@@ -1,0 +1,6 @@
+{
+  "indexes": [],
+  "fieldOverrides": [
+    { "collectionGroup": "weeks", "fieldPath": "entries", "indexes": [] }
+  ]
+}

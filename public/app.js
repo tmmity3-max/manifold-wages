@@ -1,10 +1,13 @@
 import {
-  DAYS, DEFAULT_SETTINGS, parseTime, fmtTime, fmtTime12, fmtDur, weekStart, addDays,
+  DAYS, parseTime, fmtTime, fmtTime12, fmtDur, weekStart, addDays,
   fmtDate, dueBefore, calcWorkerWeek, effectiveWorker, SNAPSHOT_FIELDS, weekDuties,
 } from './calc.js';
 import { importWorkbook } from './importer.js';
+import { emptyState, cleanSettings } from './sync.js';
+import * as cloud from './cloud.js';
+import { showLogin, openUsers, openMyPassword } from './login.js';
 
-const KEY = 'wages-app-v1';
+const OLD_KEY = 'wages-app-v1';   // where versions without logins kept the data, in this browser
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = v => (Math.round((Number(v) || 0) * 100) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -12,31 +15,29 @@ const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(
 const PAY_LABEL = { bank: 'By Bank', cash: 'By Cash', 'cash-exact': 'By Cash (exact, no rounding)' };
 
 // ---------- state ----------
-let state = load();
+let state = emptyState();   // filled from Firestore after login
 let curWeek = weekStart(todayISO());
 
 function todayISO() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
-function load() {
-  try {
-    const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && s.workers) {
-      s.settings = { ...DEFAULT_SETTINGS, ...(s.settings || {}) };
-      s.weeks = s.weeks || {};
-      return s;
-    }
-  } catch (e) { console.warn(e); }
-  return { companyName: 'Weekly Wages', settings: { ...DEFAULT_SETTINGS }, workers: [], weeks: {} };
-}
 let saveTimer;
+/** Something changed: send it shortly. Edits in the duty pop-up wait for its Save button. */
 function save() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => localStorage.setItem(KEY, JSON.stringify(state)), 150);
+  if (!$('#dlgWeek').open) saveTimer = setTimeout(saveNow, 600);
+  cloud.refreshStatus();
 }
-function saveNow() { clearTimeout(saveTimer); localStorage.setItem(KEY, JSON.stringify(state)); }
-window.addEventListener('beforeunload', saveNow);
+function saveNow() {
+  clearTimeout(saveTimer);
+  return cloud.flush().then(() => true, e => { console.error(e); alert('The last change could not be saved online: ' + (e.code || e.message)); return false; });
+}
+window.addEventListener('beforeunload', ev => {
+  if (!cloud.hasUnsaved()) return;
+  if (!$('#dlgWeek').open) saveNow();
+  ev.preventDefault();   // the browser asks before closing while something is not saved yet
+});
 
 const S = () => state.settings;
 // workers shown for a week: active ones, plus anyone who has entries in that week
@@ -215,11 +216,9 @@ $('#weekDate').onchange = e => { if (e.target.value) { curWeek = weekStart(e.tar
 
 // ---------- duty pop-up: one worker, full week ----------
 let dlgWorkerId = null;
-let dlgSnap = null;   // the week and worker as they were when the pop-up opened (for Cancel)
 function openWeekDialog(id) {
+  saveNow();   // from here on, unsent changes are the ones made in this pop-up (for Cancel)
   dlgWorkerId = id;
-  const w = state.workers.find(x => x.id === id);
-  dlgSnap = { week: JSON.stringify(state.weeks[curWeek] ?? null), worker: JSON.stringify(w) };
   renderWeekDialog();
   const d = $('#dlgWeek'); if (!d.open) d.showModal();
   // start on the first day without an IN time
@@ -293,14 +292,8 @@ $('#dlgWeek').addEventListener('click', ev => {
   }
 });
 function cancelWeekDialog() {
-  if (dlgSnap) {
-    const wk = JSON.parse(dlgSnap.week);
-    if (wk) state.weeks[curWeek] = wk; else delete state.weeks[curWeek];
-    const old = JSON.parse(dlgSnap.worker);
-    const i = state.workers.findIndex(x => x.id === old.id); if (i >= 0) state.workers[i] = old;
-    dlgSnap = null; saveNow();
-  }
-  $('#dlgWeek').close();
+  cloud.discardUnsent();
+  $('#dlgWeek').close(); render();   // redraw at once: the close event can come a moment later
 }
 $('#dlgWeek').addEventListener('cancel', ev => { ev.preventDefault(); cancelWeekDialog(); });   // Esc key = Cancel
 $('#dlgWeek').addEventListener('close', () => render());
@@ -384,6 +377,7 @@ function openWorkers() {
 $('#dlgWorkers').addEventListener('change', ev => {
   const el = ev.target; const tr = el.closest('tr[data-id]'); if (!tr) return;
   const w = state.workers.find(x => x.id === tr.dataset.id); const f = el.dataset.f;
+  if (!w) { openWorkers(); return; }   // removed meanwhile by another user
   if (f === 'active') w.active = el.checked;
   else if (f === 'fullDayMin') { w.fullDayMin = parseDuration(el.value); el.value = w.fullDayMin ? fmtDur(w.fullDayMin) : ''; }
   else if (['sl', 'weeklyWages', 'basisHours', 'openingDue'].includes(f)) { const n = parseFloat(el.value); w[f] = isNaN(n) ? (f === 'basisHours' ? null : 0) : n; }
@@ -397,7 +391,7 @@ $('#dlgWorkers').addEventListener('click', ev => {
   if (b.dataset.act === 'close') { $('#dlgWorkers').close(); render(); }
   else if (b.dataset.act === 'add') { addWorker(); openWorkers(); const rows = $('#dlgWorkers').querySelectorAll('tr[data-id]'); const last = [...rows].find(r => r.dataset.id === lastAdded); last?.querySelector('[data-f=name]')?.focus(); }
   else if (b.dataset.del) {
-    const w = state.workers.find(x => x.id === b.dataset.del);
+    const w = state.workers.find(x => x.id === b.dataset.del); if (!w) { openWorkers(); return; }
     if (!confirm(`Remove ${w.name} and all their entries? This can't be undone (unless you have a backup).`)) return;
     state.workers = state.workers.filter(x => x.id !== w.id);
     for (const k in state.weeks) delete state.weeks[k].entries[w.id];
@@ -415,7 +409,7 @@ function addWorker(data = {}) {
 function openSettings() {
   const s = S();
   $('#dlgSettings').innerHTML = `<div class="dh2"><h2>Settings</h2></div><div class="body"><div class="form">
-    <label>Company / sheet title</label><input data-s="companyName" value="${esc(state.companyName || '')}">
+    <label>Sheet title (login name stays the same)</label><input data-s="companyName" value="${esc(state.companyName || '')}">
     <label>Time format</label><select data-s="timeFormat"><option value="24" ${s.timeFormat !== '12' ? 'selected' : ''}>24-hour (17:30)</option><option value="12" ${s.timeFormat === '12' ? 'selected' : ''}>12-hour AM / PM (5:30 PM)</option></select>
     <label>Full day on working days (hrs)</label><input data-s="normalDutyMin" value="${fmtDur(s.normalDutyMin)}">
     <label>Full day on Sunday / holiday (hrs)</label><input data-s="holidayDutyMin" value="${fmtDur(s.holidayDutyMin)}">
@@ -530,8 +524,8 @@ $('#fileRestore').onchange = async ev => {
   try {
     const s = JSON.parse(await f.text());
     if (!Array.isArray(s.workers)) throw new Error('Not a wages backup file');
-    if (!confirm('Replace everything in this browser with the backup?')) return;
-    state = { companyName: s.companyName, settings: { ...DEFAULT_SETTINGS, ...s.settings }, workers: s.workers, weeks: s.weeks || {} };
+    if (!confirm('Replace ALL online data of this company, for every user, with this backup?')) return;
+    state = { companyName: s.companyName, settings: cleanSettings(s.settings), workers: s.workers, weeks: s.weeks || {} };
     saveNow(); render();
   } catch (e) { alert('Restore failed: ' + e.message); }
 };
@@ -553,8 +547,8 @@ function openImport() {
   $('#dlgImport').innerHTML = `<div class="dh2"><h2>Import from your wages workbook</h2></div><div class="body">
     <p>Pick your weekly wages Excel file (the sheet laid out with SUN…SAT Hr / O.T columns and the IN / OUT blocks on the right).</p>
     <p><label><input type="checkbox" id="impTimes" checked> Also bring in every week's IN / OUT times, holidays and deductions</label></p>
-    <p><label><input type="checkbox" id="impReplace"> Replace everything already in this browser</label></p>
-    <p class="hint">Workers are matched by name. The file is read in this browser only; nothing is uploaded.</p>
+    ${isAdmin() ? '<p><label><input type="checkbox" id="impReplace"> Replace all data already in this company</label></p>' : ''}
+    <p class="hint">Workers are matched by name. The workers and weeks read from the file are saved to your company's online data.</p>
     <div id="impMsg"></div></div>
     <div class="foot"><button data-act="close">Cancel</button><button class="primary" data-act="pick">Choose file…</button></div>`;
   $('#dlgImport').showModal();
@@ -574,7 +568,7 @@ $('#fileImport').onchange = async ev => {
     const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, raw: true, defval: '' });
     const res = importWorkbook(rows, { withTimes: $('#impTimes').checked });
     if (!res.workers.length) throw new Error('No worker rows found in sheet "' + sheetName + '"');
-    if ($('#impReplace').checked) { state.workers = []; state.weeks = {}; }
+    if ($('#impReplace')?.checked) { state.workers = []; state.weeks = {}; }
     mergeImport(res);
     saveNow();
     const lastWeek = Object.keys(res.weeks).sort().pop();
@@ -624,5 +618,94 @@ $('#btnImport').onclick = openImport;
 $('#btnImportFirst').onclick = openImport;
 $('#btnAddFirst').onclick = () => { addWorker(); openWorkers(); };
 $('#btnSample').onclick = loadSample;
+$('#btnUsers').onclick = openUsers;
+$('#btnPassword').onclick = openMyPassword;
+$('#btnLogout').onclick = async () => {
+  if (!$('#dlgWeek').open) saveNow();
+  if (cloud.hasUnsaved()) {
+    await Promise.race([saveNow(), new Promise(r => setTimeout(r, 5000))]);
+    if (cloud.hasUnsaved() && !confirm('Some changes are not saved online yet. Log out and lose them?')) return;
+  }
+  leave();
+};
 
-render();
+// ---------- login and live data ----------
+const isAdmin = () => cloud.session?.role === 'admin';
+let leaving = false;
+async function leave(note = '') {
+  if (leaving) return; leaving = true;
+  if (note) sessionStorage.setItem('login-note', note);
+  cloud.discardUnsent();
+  await cloud.logout();
+  location.reload();   // clears every trace of the company's data from the page
+}
+function showUser() {
+  const s = cloud.session;
+  $('#who').textContent = `${s.company} · ${s.userId}`;
+  for (const id of ['#btnUsers', '#btnRestore']) $(id).classList.toggle('hidden', !isAdmin());
+}
+const STATUS = { saved: 'Saved online', saving: 'Saving…', unsaved: 'Not saved yet', offline: 'Offline: not saved yet', failed: 'Connection problem: reload the page' };
+function showStatus(k) { const el = $('#saveState'); el.textContent = STATUS[k]; el.dataset.s = k; }
+window.addEventListener('online', cloud.refreshStatus);
+window.addEventListener('offline', cloud.refreshStatus);
+
+/** Another user (or device) changed something. applied = now shown here; kept = being edited here, so left alone. */
+function onRemote(applied, kept) {
+  const d = $('#dlgWeek');
+  if (d.open) {
+    if (!state.workers.some(w => w.id === dlgWorkerId)) {
+      cloud.discardUnsent(); d.close(); alert('This worker was removed by another user.');
+      return;
+    }
+    const mine = [`e/${curWeek}/${dlgWorkerId}`, `m/${curWeek}`, `w/${dlgWorkerId}`, 'c'];
+    if (applied.some(k => mine.includes(k))) keepFocus(d, renderWeekDialog); else updateDialogNumbers();
+    if (kept.some(k => mine.includes(k))) alert('Another user has just changed this worker or week too. Save replaces their change with yours; Cancel keeps theirs.');
+  }
+  keepFocus($('#grid'), render);
+}
+/** Redraw without losing the box being typed in. */
+function keepFocus(root, draw) {
+  const el = document.activeElement;
+  if (!root.contains(el) || !el.matches('input, select')) { draw(); return; }
+  const sel = el.tagName.toLowerCase() + Object.entries(el.dataset).map(([k, v]) => `[data-${k}="${CSS.escape(v)}"]`).join('');
+  const typed = el.type === 'checkbox' ? null : el.value;
+  draw();
+  const now = root.querySelector(sel); if (!now) return;
+  if (typed !== null) now.value = typed;
+  now.focus();
+}
+
+/** Data entered before there were logins: offer to move it online. */
+async function offerOldData() {
+  let old; try { old = JSON.parse(localStorage.getItem(OLD_KEY)); } catch { return; }
+  if (!isAdmin() || state.workers.length || !old?.workers?.length) return;
+  const n = Object.keys(old.weeks || {}).length;
+  if (!confirm(`This browser has wages data from before logins: "${old.companyName || 'Weekly Wages'}", ${old.workers.length} workers and ${n} weeks.\n\nMove it online into company "${cloud.session.company}"?`)) return;
+  state.workers = old.workers; state.weeks = old.weeks || {}; state.settings = cleanSettings(old.settings);
+  render();
+  if (!await saveNow()) return;
+  // kept under another name as a spare copy; the app does not offer or show it again
+  localStorage.setItem(OLD_KEY + '-moved', localStorage.getItem(OLD_KEY)); localStorage.removeItem(OLD_KEY);
+  alert(`Moved online: ${old.workers.length} workers and ${n} weeks.`);
+}
+
+async function start() {
+  let note = sessionStorage.getItem('login-note') || ''; sessionStorage.removeItem('login-note');
+  if (cloud.configured && !note) {
+    try { await cloud.resume(); } catch (e) { note = e.message; }
+  }
+  if (!cloud.session) await showLogin(note);
+  showUser();
+  $('#loading').classList.remove('hidden');
+  try {
+    await cloud.openData({
+      getState: () => state, onRemote, onStatus: showStatus, onRole: showUser,
+      onLostAccess: () => leave('You no longer have access to this company, or your password was reset. Log in again.'),
+    });
+  } catch (e) { console.error(e); $('#loading').textContent = 'Could not load the data: ' + (e.code || e.message); return; }
+  $('#loading').classList.add('hidden');
+  document.body.classList.remove('locked');
+  render();
+  offerOldData();
+}
+start();

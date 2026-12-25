@@ -6,11 +6,13 @@
 <title>Weekly Wages</title>
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="locked">
+<div id="login" class="login hidden"></div>
+<div id="loading" class="login hidden">Loading your company's data…</div>
 <header class="top no-print">
   <div class="brand">
     <h1 id="companyName">Weekly Wages</h1>
-    <span class="sub">Workers, duty and weekly wages</span>
+    <span class="sub"><span id="who"></span> <span id="saveState" role="status"></span></span>
   </div>
   <div class="weeknav">
     <button id="prevWeek" title="Previous week">◀</button>
@@ -27,6 +29,9 @@
     <button id="btnBackup">Backup</button>
     <button id="btnRestore">Restore</button>
     <button id="btnPrint">Print</button>
+    <button id="btnUsers">Users</button>
+    <button id="btnPassword">My password</button>
+    <button id="btnLogout">Log out</button>
   </div>
 </header>
 
@@ -39,13 +44,15 @@
   <div class="tablewrap">
     <table id="grid" class="grid"></table>
   </div>
-  <p class="hint no-print">Click <b>+ Add duty</b> to enter a worker's IN / OUT times for the week; hours, overtime and wages are worked out in the pop-up. Data stays in this browser: use Backup now and then.</p>
+  <p class="hint no-print">Click <b>+ Add duty</b> to enter a worker's IN / OUT times for the week; hours, overtime and wages are worked out in the pop-up. Everything is saved online for your company; the top bar shows when it is saved.</p>
 </main>
 
 <dialog id="dlgWeek" class="dlg wide"></dialog>
 <dialog id="dlgWorkers" class="dlg wide"></dialog>
 <dialog id="dlgSettings" class="dlg"></dialog>
 <dialog id="dlgImport" class="dlg"></dialog>
+<dialog id="dlgUsers" class="dlg"></dialog>
+<dialog id="dlgPassword" class="dlg"></dialog>
 <input type="file" id="fileRestore" accept=".json,application/json" hidden>
 <input type="file" id="fileImport" accept=".xlsx,.xls,.xlsm" hidden>
 

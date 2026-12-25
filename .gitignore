@@ -5,3 +5,5 @@ node_modules/
 *.csv
 wages_backup_*.json
 .DS_Store
+*-debug.log
+.firebase/

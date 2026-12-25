@@ -1,0 +1,73 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    // Everything belongs to one company. Only that company's users can reach it.
+    match /companies/{c} {
+      function me() { return /databases/$(db)/documents/companies/$(c)/members/$(request.auth.uid); }
+      function isMember() { return request.auth != null && exists(me()); }
+      function isAdmin() { return isMember() && get(me()).data.role == 'admin'; }
+      // true only while a new company is being registered, for the person registering it
+      function registering() {
+        return request.auth != null
+          && !exists(/databases/$(db)/documents/companies/$(c))
+          && getAfter(/databases/$(db)/documents/companies/$(c)).data.createdBy == request.auth.uid;
+      }
+      function validCompany() {
+        return request.resource.data.name is string && request.resource.data.name.size() <= 100
+          && request.resource.data.settings is map;
+      }
+
+      allow get: if isMember();
+      allow create: if request.auth != null
+        && c.matches('^[a-z0-9-]{2,60}$')
+        && request.resource.data.createdBy == request.auth.uid
+        && getAfter(me()).data.role == 'admin'
+        && validCompany();
+      allow update: if isMember() && validCompany()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'settings']);
+
+      // Who may use this company. Having a document here is what gives access.
+      match /members/{uid} {
+        function validMember() {
+          let d = request.resource.data;
+          return d.keys().hasOnly(['userId', 'name', 'role', 'createdAt'])
+            && d.userId.matches('^[a-z0-9._-]{2,30}$')
+            && d.name is string && d.name.size() <= 100
+            && d.role in ['admin', 'user'];
+        }
+        allow get: if request.auth != null && (request.auth.uid == uid || isAdmin());
+        allow list: if isAdmin();
+        allow create: if validMember()
+          && (isAdmin() || (registering() && uid == request.auth.uid && request.resource.data.role == 'admin'));
+        // admins can't demote or remove themselves, so a company always keeps an admin
+        allow update: if isAdmin() && uid != request.auth.uid && validMember()
+          && request.resource.data.userId == resource.data.userId;
+        allow delete: if isAdmin() && uid != request.auth.uid;
+      }
+
+      // user ID -> internal sign-in name. Read before login, so one can be looked up but never listed.
+      match /logins/{userId} {
+        function validLogin() {
+          return userId.matches('^[a-z0-9._-]{2,30}$')
+            && request.resource.data.keys().hasOnly(['email', 'uid'])
+            && request.resource.data.email is string && request.resource.data.uid is string;
+        }
+        allow get: if true;
+        allow create: if validLogin()
+          && (isAdmin() || (registering() && request.resource.data.uid == request.auth.uid));
+        allow update: if isAdmin() && validLogin() && resource.data.uid != request.auth.uid;
+        allow delete: if isAdmin() && resource.data.uid != request.auth.uid;
+      }
+
+      match /workers/{id} {
+        allow read, delete: if isMember();
+        allow create, update: if isMember() && id.matches('^[A-Za-z0-9_-]{1,64}$')
+          && request.resource.data.name is string && request.resource.data.name.size() <= 200;
+      }
+      match /weeks/{week} {
+        allow read, delete: if isMember();
+        allow create, update: if isMember() && week.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+      }
+    }
+  }
+}

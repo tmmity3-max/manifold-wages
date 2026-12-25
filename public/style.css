@@ -91,3 +91,26 @@ dialog::backdrop { background: rgba(15,23,42,.45); }
   body.print-dialog #dlgWeek { position: static; display:block; border:none; max-height:none; width:100%; }
   body.print-dialog #dlgWeek .noprint { display:none !important; }
 }
+
+/* login, users */
+body.locked > header, body.locked > main { display:none; }
+.login { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:16px; background:var(--bg); }
+.login .card { width:100%; max-width:360px; background:#fff; border:1px solid var(--bd); border-radius:10px; padding:20px; display:flex; flex-direction:column; gap:10px; }
+.login h1 { font-size:20px; margin:0; }
+.login p { margin:0; }
+.login label, .userform label, .pwform label { display:flex; flex-direction:column; gap:3px; font-weight:600; }
+.login input { font-size:16px; padding:8px; border:1px solid var(--bd); border-radius:6px; }
+.login button.primary { padding:9px; }
+button.link { border:none; background:none; color:var(--acc); }
+.msg:empty { display:none; }
+.msg { color:#166534; }
+.msg.err { color:#b91c1c; }
+#saveState { margin-left:6px; padding:1px 6px; border-radius:8px; background:#2c4b75; }
+#saveState[data-s=unsaved], #saveState[data-s=offline], #saveState[data-s=failed] { background:#fde68a; color:#111; }
+#dlgUsers { width:760px; }
+#dlgUsers h3 { font-size:14px; margin:16px 0 6px; }
+.userform { display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; }
+.userform input, .userform select, .pwform input { padding:5px 6px; }
+.userform .msg { width:100%; margin:0; }
+.pwform .body { display:flex; flex-direction:column; gap:10px; min-width:280px; }
+button:disabled { opacity:.5; cursor:default; }
